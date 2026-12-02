@@ -83,6 +83,7 @@ export default function StatCards() {
   const totalSaleRevenue = stats?.totalSaleRevenue ?? totalGrossRevenue;
   const totalCashCollected = stats?.cashCollected || 0;
   const totalUdhaarPending = stats?.pendingUdhaar || 0;
+  const customerOpeningUdhaar = stats?.customerOpeningUdhaar || 0;
   const orderCount = stats?.orderCount || 0;
 
   // Cost & Profit Analysis
@@ -407,7 +408,9 @@ export default function StatCards() {
             </h3>
           </div>
           <p className="text-xs text-slate-500 mt-1">
-            Pending market receivables
+            {customerOpeningUdhaar > 0
+              ? `Includes Rs. ${customerOpeningUdhaar.toLocaleString()} opening udhaar`
+              : "Pending market receivables"}
           </p>
         </div>
       </div>

@@ -40,9 +40,11 @@ export default function AdminPage() {
   const {
     currentUser,
     salesmen,
+    customers,
     stockInwards,
     fetchStockInwards,
     fetchSalesmen,
+    fetchCustomers,
     fetchStats,
     openReceipt,
     EGGS_PER_PETI,
@@ -120,15 +122,15 @@ export default function AdminPage() {
     }
   }, []);
 
-  // Full dashboard refresh: stats + salesmen + recent orders
+  // Full dashboard refresh: stats + salesmen + customers + recent orders
   const handleDashboardRefresh = useCallback(async () => {
     setIsDashboardRefreshing(true);
     try {
-      await Promise.all([fetchStats(), fetchSalesmen(), fetchRecentOrders()]);
+      await Promise.all([fetchStats(), fetchSalesmen(), fetchCustomers(), fetchRecentOrders()]);
     } finally {
       setIsDashboardRefreshing(false);
     }
-  }, [fetchStats, fetchSalesmen, fetchRecentOrders]);
+  }, [fetchStats, fetchSalesmen, fetchCustomers, fetchRecentOrders]);
 
   useEffect(() => {
     fetchRecentOrders();
@@ -265,6 +267,101 @@ export default function AdminPage() {
             </div>
             {/* Top KPI Statistics with Date Filter */}
             <StatCards />
+
+            {/* Pending Customer Udhaar (Baqaya List) */}
+            {(() => {
+              const udhaarCustomers = (customers || [])
+                .filter((c) => Number(c.pendingUdhaar) > 0)
+                .sort((a, b) => (Number(b.pendingUdhaar) || 0) - (Number(a.pendingUdhaar) || 0));
+              const totalCustUdhaar = udhaarCustomers.reduce(
+                (sum, c) => sum + (Number(c.pendingUdhaar) || 0),
+                0
+              );
+
+              return (
+                <div className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200/80 shadow-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h2 className="text-base sm:text-lg font-bold text-slate-900">
+                          Customers Pending Udhaar (Baqaya)
+                        </h2>
+                        <span className="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200">
+                          {udhaarCustomers.length} {udhaarCustomers.length === 1 ? "Shop" : "Shops"} • Rs. {totalCustUdhaar.toLocaleString()}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Customers with remaining balance (including opening udhaar &amp; unpaid bills)
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab("recovery")}
+                        className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <Wallet className="w-3.5 h-3.5" />
+                        <span>Add Recovery</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab("salesmen")}
+                        className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-900 hover:bg-amber-100 border border-amber-200 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <span>All Customers</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {udhaarCustomers.length === 0 ? (
+                    <div className="py-6 text-center bg-emerald-50/50 rounded-2xl border border-dashed border-emerald-200 text-xs font-bold text-emerald-800">
+                      ✓ Sab customers ka udhaar clear hai (No pending udhaar).
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 max-h-80 overflow-y-auto pr-1">
+                      {udhaarCustomers.map((cust) => (
+                        <div
+                          key={cust.id || cust._id}
+                          className="p-3.5 rounded-2xl bg-slate-50 hover:bg-red-50/30 border border-slate-200 hover:border-red-200 transition-colors flex items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0">
+                            <h4 className="font-extrabold text-xs sm:text-sm text-slate-900 truncate">
+                              {cust.shopName}
+                            </h4>
+                            <p className="text-[11px] text-slate-500 truncate">
+                              {cust.shopkeeperName || "Customer"} • {cust.phone}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px]">
+                              {Number(cust.openingBalance) > 0 && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-bold">
+                                  Opening: Rs. {Number(cust.openingBalance).toLocaleString()}
+                                </span>
+                              )}
+                              {Number(cust.pendingOrdersCount) > 0 && (
+                                <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 font-bold">
+                                  {cust.pendingOrdersCount} Unpaid {cust.pendingOrdersCount > 1 ? "Bills" : "Bill"}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="text-right shrink-0">
+                            <span className="text-[9px] font-bold uppercase text-red-600 block">
+                              Baqaya
+                            </span>
+                            <strong className="text-sm sm:text-base font-black text-red-600">
+                              Rs. {Number(cust.pendingUdhaar).toLocaleString()}
+                            </strong>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
             {/* Salesmen Performance Live Overview */}
             <div className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200/80 shadow-xs">
               <div className="flex flex-wrap items-center justify-between gap-3 mb-4">

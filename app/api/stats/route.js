@@ -3,6 +3,7 @@ import { connectDB } from "@/lib/mongodb";
 import StockInward from "@/models/StockInward";
 import Order from "@/models/Order";
 import User from "@/models/User";
+import Customer from "@/models/Customer";
 import BrokenEggAction from "@/models/BrokenEggAction";
 import Expense from "@/models/Expense";
 import { healSettledOrders } from "@/lib/settlementHealer";
@@ -271,6 +272,24 @@ export async function GET(req) {
 
     const activeSalesmenCount = await User.countDocuments({ role: "salesman", isActive: true });
 
+    // Customer Opening Balances (Opening Udhaar on registered shops)
+    const custOpeningAgg = await Customer.aggregate([
+      {
+        $match: {
+          isActive: { $ne: false },
+          openingBalance: { $gt: 0 },
+        },
+      },
+      {
+        $group: {
+          _id: null,
+          totalOpeningBalance: { $sum: "$openingBalance" },
+        },
+      },
+    ]);
+    const customerOpeningUdhaar = custOpeningAgg[0]?.totalOpeningBalance || 0;
+    const totalPendingUdhaar = periodPendingUdhaar + customerOpeningUdhaar;
+
     return NextResponse.json({
       success: true,
       stats: {
@@ -292,7 +311,8 @@ export async function GET(req) {
         grossRevenue: periodGrossRevenue,
         totalSaleRevenue: periodSalesRevenue,
         cashCollected: periodCashCollected,
-        pendingUdhaar: periodPendingUdhaar,
+        pendingUdhaar: totalPendingUdhaar,
+        customerOpeningUdhaar,
 
         // Cost & Profit Analysis
         costOfSoldEggs,

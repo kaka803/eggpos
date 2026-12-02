@@ -541,6 +541,7 @@ export function AppProvider({ children }) {
       const data = await res.json();
       if (data.success && data.customer) {
         setCustomers((prev) => [data.customer, ...prev]);
+        fetchStats();
         return { success: true, customer: data.customer };
       }
       return { success: false, error: data.error || "Failed to create customer" };
@@ -563,6 +564,7 @@ export function AppProvider({ children }) {
         setCustomers((prev) =>
           prev.map((c) => (c.id === data.customer.id ? { ...c, ...data.customer } : c))
         );
+        fetchStats();
         return { success: true, customer: data.customer };
       }
       return { success: false, error: data.error || "Failed to update customer" };
