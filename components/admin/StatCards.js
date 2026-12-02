@@ -18,7 +18,9 @@ import {
   Percent,
   HelpCircle,
   Truck,
-  ArrowRight
+  ArrowRight,
+  X,
+  Layers
 } from "lucide-react";
 
 export default function StatCards() {
@@ -33,6 +35,8 @@ export default function StatCards() {
   });
   const [isUpdating, setIsUpdating] = useState(false);
   const [showMathBreakdown, setShowMathBreakdown] = useState(false);
+  const [showCategoryStockModal, setShowCategoryStockModal] = useState(false);
+  const categoryStock = Array.isArray(stats?.categoryStock) ? stats.categoryStock : [];
 
   // Handle Preset Filter Dropdown
   const handleFilterChange = async (e) => {
@@ -205,13 +209,17 @@ export default function StatCards() {
           ROW 1: CORE SALES & WAREHOUSE INVENTORY
           ========================================================================= */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        {/* 1. Live Godam Stock */}
-        <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-xs relative overflow-hidden group hover:border-amber-300 transition-all">
+        {/* 1. Live Godam Stock (Clickable for Category Breakdown) */}
+        <div
+          onClick={() => setShowCategoryStockModal(true)}
+          className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-xs relative overflow-hidden group hover:border-amber-400 hover:shadow-sm transition-all cursor-pointer"
+          title="Click to view stock by egg category"
+        >
           <div className="flex items-center justify-between mb-2">
             <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
               Current Godam Stock
             </span>
-            <span className="p-2 rounded-xl bg-amber-50 text-amber-600">
+            <span className="p-2 rounded-xl bg-amber-50 text-amber-600 group-hover:bg-amber-100 transition-colors">
               <Package className="w-4 h-4" />
             </span>
           </div>
@@ -221,10 +229,10 @@ export default function StatCards() {
             </h3>
             <span className="text-xs sm:text-sm font-bold text-amber-600">Petis</span>
           </div>
-          <p className="text-xs text-slate-500 mt-1 flex items-center gap-1.5">
+          <p className="text-xs text-slate-500 mt-1 flex items-center justify-between gap-1.5">
             <span>≈ {totalStockInEggs.toLocaleString()} Eggs</span>
-            <span className="text-[10px] text-teal-800 bg-teal-50 px-1.5 py-0.5 rounded font-bold">
-              {EGGS_PER_PETI}/peti
+            <span className="text-[10px] text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded font-bold">
+              View Categories &rarr;
             </span>
           </p>
         </div>
@@ -529,6 +537,89 @@ export default function StatCards() {
           </div>
         )}
       </div>
+
+      {/* Category-Wise Godam Stock Breakdown Modal */}
+      {showCategoryStockModal && (
+        <div
+          onClick={() => setShowCategoryStockModal(false)}
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200 overflow-hidden my-auto max-h-[85vh] flex flex-col"
+          >
+            <div className="bg-[#044E45] text-white p-5 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center font-bold">
+                  <Layers className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-base">Category-Wise Godam Stock</h3>
+                  <p className="text-xs text-teal-200">
+                    Total Available: {totalStockInPetis.toLocaleString()} Petis ({totalStockInEggs.toLocaleString()} Eggs)
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCategoryStockModal(false)}
+                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-2.5 text-xs">
+              {categoryStock.length === 0 ? (
+                <p className="text-center text-slate-400 py-8">
+                  No category stock records found yet.
+                </p>
+              ) : (
+                categoryStock.map((item) => {
+                  const hasStock = item.availableEggs > 0;
+                  return (
+                    <div
+                      key={item.category}
+                      className={`p-3.5 rounded-2xl border flex items-center justify-between gap-3 ${
+                        hasStock
+                          ? "bg-slate-50 border-slate-200"
+                          : "bg-red-50/60 border-red-200"
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <h4 className="font-extrabold text-sm text-slate-900 truncate">
+                          {item.category}
+                        </h4>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          In: {Number(item.inwardEggs).toLocaleString()} • Sold: {Number(item.outwardEggs).toLocaleString()} Eggs
+                        </p>
+                      </div>
+
+                      <div className="text-right shrink-0">
+                        {hasStock ? (
+                          <>
+                            <strong className="text-sm font-black text-teal-800 block">
+                              {item.availablePetis} Petis{item.availableTrays > 0 ? ` + ${item.availableTrays}T` : ""}
+                              {item.availableLoose > 0 ? ` + ${item.availableLoose}E` : ""}
+                            </strong>
+                            <span className="text-[11px] text-slate-500 font-semibold">
+                              {Number(item.availableEggs).toLocaleString()} Eggs
+                            </span>
+                          </>
+                        ) : (
+                          <span className="inline-block px-2.5 py-1 rounded-lg bg-red-100 text-red-700 font-black text-[11px] border border-red-200">
+                            Out of Stock (0)
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

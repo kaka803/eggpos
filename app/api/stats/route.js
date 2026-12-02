@@ -133,6 +133,74 @@ export async function GET(req) {
     const availableEggs = Math.max(0, totalInwardEggs - totalOutwardEggs);
     const availablePetis = Math.floor(availableEggs / EGGS_PER_PETI);
 
+    // 2b. Per-Category Stock Breakdown
+    const [stockByCatAgg, orderByCatAgg, adminDoc] = await Promise.all([
+      StockInward.aggregate([
+        {
+          $group: {
+            _id: {
+              $cond: [
+                { $gt: [{ $strLenCP: { $ifNull: ["$category", ""] } }, 0] },
+                "$category",
+                "$grade",
+              ],
+            },
+            inwardEggs: { $sum: "$netEggs" },
+          },
+        },
+      ]),
+      Order.aggregate([
+        {
+          $match: {
+            category: { $exists: true, $ne: "" },
+          },
+        },
+        {
+          $group: {
+            _id: "$category",
+            outwardEggs: { $sum: "$grossEggs" },
+          },
+        },
+      ]),
+      User.findOne({ role: "admin" }).select("eggCategories").lean(),
+    ]);
+
+    const inwardCatMap = {};
+    for (const row of stockByCatAgg) {
+      const catName = (row._id || "Flore").trim();
+      inwardCatMap[catName] = (inwardCatMap[catName] || 0) + (row.inwardEggs || 0);
+    }
+
+    const outwardCatMap = {};
+    for (const row of orderByCatAgg) {
+      const catName = (row._id || "").trim();
+      if (catName) {
+        outwardCatMap[catName] = (outwardCatMap[catName] || 0) + (row.outwardEggs || 0);
+      }
+    }
+
+    const configuredCats = Array.isArray(adminDoc?.eggCategories)
+      ? adminDoc.eggCategories.map((c) => c.name).filter(Boolean)
+      : [];
+    const allCatNames = Array.from(
+      new Set([...configuredCats, ...Object.keys(inwardCatMap), ...Object.keys(outwardCatMap)])
+    );
+
+    const categoryStock = allCatNames.map((cat) => {
+      const inward = inwardCatMap[cat] || 0;
+      const outward = outwardCatMap[cat] || 0;
+      const avail = Math.max(0, inward - outward);
+      return {
+        category: cat,
+        inwardEggs: inward,
+        outwardEggs: outward,
+        availableEggs: avail,
+        availablePetis: Math.floor(avail / EGGS_PER_PETI),
+        availableTrays: Math.floor((avail % EGGS_PER_PETI) / 30),
+        availableLoose: avail % 30,
+      };
+    });
+
     // Compute average purchase cost per egg from all inward records
     const allInwardCost = stockAllAgg[0]?.totalCost || 0;
     const allInwardEggs = stockAllAgg[0]?.totalGrossEggs || stockAllAgg[0]?.totalNetEggs || 0;
@@ -298,6 +366,7 @@ export async function GET(req) {
         totalStockInPetis: availablePetis,
         totalInwardEggs,
         totalOutwardEggs,
+        categoryStock,
 
         // Period sales
         periodSoldPetis,

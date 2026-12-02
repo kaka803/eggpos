@@ -36,6 +36,7 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
     customers,
     fetchCustomers,
     settings,
+    stats,
   } = useApp();
 
   const eggCategories =
@@ -323,6 +324,15 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
   const previousUdhaarTotal = pendingUdhaar.hasPending ? pendingUdhaar.total : 0;
   const grandTotal = totalBill + previousUdhaarTotal;
 
+  // Per-category available stock check
+  const categoryStockList = Array.isArray(stats?.categoryStock) ? stats.categoryStock : [];
+  const selectedCatStock = categoryStockList.find(
+    (c) => c.category?.toLowerCase() === (form.category || "").toLowerCase()
+  );
+  const hasCategoryStockData = categoryStockList.length > 0;
+  const availableCategoryEggs = selectedCatStock ? Number(selectedCatStock.availableEggs) || 0 : 0;
+  const isOutOfStock = hasCategoryStockData && form.category && grossEggs > availableCategoryEggs;
+
   // Helper to recompute paidAmount when quantity/rate fields change
   const getSyncedPaidAmount = (nextPetis, nextTrays, nextKhulay, nextRate, prevPaid) => {
     const tAmount = Math.round((Number(nextTrays) || 0) * ((Number(nextRate) || 0) / 12));
@@ -415,6 +425,13 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
       return;
     }
 
+    if (isOutOfStock) {
+      alert(
+        `Insufficient stock for "${form.category}"! Available: ${availableCategoryEggs.toLocaleString()} Eggs, Requested: ${grossEggs.toLocaleString()} Eggs.`
+      );
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       // Serial numbers start from 0001
@@ -502,7 +519,7 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
       setShowUdhaarDetails(false);
     } catch (err) {
       console.error("Order submit error:", err);
-      alert("Error saving sale order. Please try again.");
+      alert(err?.message || "Error saving sale order. Please try again.");
     } finally {
       setIsSubmitting(false);
     }
@@ -1013,26 +1030,51 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
         </div>
 
         {/* Egg Category Selector (Internal Admin Record Only - Not on Invoice) */}
-        <div className="bg-white p-3 rounded-xl border border-amber-200/80 space-y-1">
-          <div className="flex items-center justify-between">
+        <div className="bg-white p-3 rounded-xl border border-amber-200/80 space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
             <label className="text-xs font-bold text-slate-800">
               Egg Category
             </label>
-            <span className="text-[10px] text-slate-400 font-medium">
-              Admin record only
-            </span>
+            {hasCategoryStockData && form.category ? (
+              <span
+                className={`text-[10px] font-black px-2 py-0.5 rounded-full border ${
+                  availableCategoryEggs > 0
+                    ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                    : "bg-red-50 text-red-700 border-red-200"
+                }`}
+              >
+                {availableCategoryEggs > 0
+                  ? `Stock: ${selectedCatStock.availablePetis}P${selectedCatStock.availableTrays > 0 ? ` + ${selectedCatStock.availableTrays}T` : ""} (${availableCategoryEggs.toLocaleString()} Eggs)`
+                  : "Out of Stock (0 Eggs)"}
+              </span>
+            ) : (
+              <span className="text-[10px] text-slate-400 font-medium">
+                Admin record only
+              </span>
+            )}
           </div>
           <select
             value={form.category}
             onChange={(e) => setForm({ ...form, category: e.target.value })}
             className="w-full text-xs font-bold text-slate-900 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-amber-400 focus:bg-white"
           >
-            {eggCategories.map((cat) => (
-              <option key={cat.name} value={cat.name}>
-                {cat.name}
-              </option>
-            ))}
+            {eggCategories.map((cat) => {
+              const catInfo = categoryStockList.find(
+                (c) => c.category?.toLowerCase() === cat.name.toLowerCase()
+              );
+              return (
+                <option key={cat.name} value={cat.name}>
+                  {cat.name}
+                  {catInfo ? ` (${catInfo.availablePetis}P / ${catInfo.availableEggs} Eggs)` : ""}
+                </option>
+              );
+            })}
           </select>
+          {isOutOfStock && (
+            <p className="text-[11px] font-bold text-red-600 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1.5">
+              ⚠️ Stock kam hai! &quot;{form.category}&quot; mein sirf {availableCategoryEggs.toLocaleString()} Eggs available hain (Requested: {grossEggs.toLocaleString()} Eggs). Bill save nahi hoga.
+            </p>
+          )}
         </div>
 
         {/* Petis Touch Stepper */}
@@ -1465,10 +1507,19 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
           ========================================================================= */}
       <button
         type="submit"
-        disabled={isSubmitting || isUploading}
-        className="w-full py-4 rounded-2xl bg-amber-400 hover:bg-amber-500 active:scale-[0.99] disabled:opacity-60 disabled:cursor-not-allowed text-slate-950 font-black text-base shadow-lg shadow-amber-400/25 flex items-center justify-center gap-2 transition-all cursor-pointer"
+        disabled={isSubmitting || isUploading || isOutOfStock}
+        className={`w-full py-4 rounded-2xl font-black text-base shadow-lg flex items-center justify-center gap-2 transition-all ${
+          isOutOfStock
+            ? "bg-red-100 text-red-700 border border-red-300 cursor-not-allowed shadow-none"
+            : "bg-amber-400 hover:bg-amber-500 active:scale-[0.99] disabled:opacity-60 disabled:cursor-not-allowed text-slate-950 shadow-amber-400/25 cursor-pointer"
+        }`}
       >
-        {isSubmitting ? (
+        {isOutOfStock ? (
+          <>
+            <AlertTriangle className="w-5 h-5 text-red-600" />
+            <span>Out of Stock — Cannot Create Bill</span>
+          </>
+        ) : isSubmitting ? (
           <>
             <Loader2 className="w-5 h-5 animate-spin text-slate-950" />
             <span>Saving Sale & Generating Receipt...</span>

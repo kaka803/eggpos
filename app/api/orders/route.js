@@ -3,6 +3,7 @@ import { connectDB } from "@/lib/mongodb";
 import Order from "@/models/Order";
 import User from "@/models/User";
 import Customer from "@/models/Customer";
+import StockInward from "@/models/StockInward";
 import mongoose from "mongoose";
 
 const EGGS_PER_PETI = 360;
@@ -332,6 +333,42 @@ export async function POST(req) {
     const grossEggs = petis * EGGS_PER_PETI + looseEggs;
     const brokenEggs = Math.min(grossEggs, Number(data.brokenEggs) || 0);
     const netEggs = Math.max(0, grossEggs - brokenEggs);
+
+    // Enforce category-wise stock availability before creating order
+    const selectedCat = (data.category || "").trim();
+    if (selectedCat) {
+      const [inwardAgg, outwardAgg] = await Promise.all([
+        StockInward.aggregate([
+          {
+            $match: {
+              $or: [
+                { category: selectedCat },
+                { category: { $in: [null, ""] }, grade: selectedCat },
+                { category: { $exists: false }, grade: selectedCat },
+              ],
+            },
+          },
+          { $group: { _id: null, totalNet: { $sum: "$netEggs" } } },
+        ]),
+        Order.aggregate([
+          { $match: { category: selectedCat } },
+          { $group: { _id: null, totalGross: { $sum: "$grossEggs" } } },
+        ]),
+      ]);
+      const catInward = inwardAgg[0]?.totalNet || 0;
+      const catOutward = outwardAgg[0]?.totalGross || 0;
+      const catAvailable = Math.max(0, catInward - catOutward);
+
+      if (grossEggs > catAvailable) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: `Insufficient stock for "${selectedCat}". Available: ${catAvailable.toLocaleString()} Eggs, Requested: ${grossEggs.toLocaleString()} Eggs.`,
+          },
+          { status: 400 }
+        );
+      }
+    }
 
     // 1 Peti = 12 Trays = 360 eggs. Rate per tray = ratePerPeti / 12
     const traysAmount = Math.round(trays * (ratePerPeti / 12));

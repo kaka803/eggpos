@@ -601,6 +601,9 @@ export function AppProvider({ children }) {
         body: JSON.stringify(orderData),
       });
       const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Failed to save sale order");
+      }
       if (data.success && data.order) {
         // Cache the full order details
         orderDetailCache.current[data.order.id] = data.order;
@@ -616,6 +619,7 @@ export function AppProvider({ children }) {
       }
     } catch (e) {
       console.error("Add Sale Order Error:", e);
+      throw e;
     }
 
     setSalesOrders((prev) => [orderData, ...prev]);
