@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { useApp } from "@/context/AppContext";
+import PasskeyConfirmModal from "@/components/common/PasskeyConfirmModal";
 import {
   Settings,
   Building2,
@@ -18,10 +19,28 @@ import {
   Loader2,
   RefreshCw,
   Info,
+  Layers,
+  Plus,
+  Trash2,
+  KeyRound,
+  Search,
+  ShieldAlert,
 } from "lucide-react";
 
 export default function SettingsView() {
-  const { currentUser, login, setSettings, fetchSettings: refreshGlobalSettings } = useApp();
+  const {
+    currentUser,
+    login,
+    setSettings,
+    fetchSettings: refreshGlobalSettings,
+    fetchOrders,
+    fetchCustomers,
+    fetchStockInwards,
+    fetchSalesmen,
+    fetchExpenses,
+    fetchBrokenEggs,
+    fetchStats,
+  } = useApp();
 
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -51,6 +70,30 @@ export default function SettingsView() {
   });
   const [showPw, setShowPw] = useState({ current: false, new: false, confirm: false });
 
+  // Egg Categories (Name + Default Price per Peti)
+  const [eggCategories, setEggCategories] = useState([
+    { name: "Flore", pricePerPeti: 6000 },
+  ]);
+  const [newCategory, setNewCategory] = useState({ name: "", pricePerPeti: "" });
+
+  // Delete Passkey & Data Delete Center
+  const [deletePasskeyForm, setDeletePasskeyForm] = useState({
+    currentDeletePasskey: "",
+    newDeletePasskey: "",
+  });
+  const [deleteEntity, setDeleteEntity] = useState("orders"); // 'orders' | 'customers' | 'stock' | 'recoveries' | 'expenses' | 'broken_eggs' | 'salesmen'
+  const [entityRecords, setEntityRecords] = useState([]);
+  const [isLoadingRecords, setIsLoadingRecords] = useState(false);
+  const [deleteSearch, setDeleteSearch] = useState("");
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [passkeyModal, setPasskeyModal] = useState({
+    isOpen: false,
+    ids: [],
+    title: "",
+    description: "",
+    cascadeWarning: "",
+  });
+
   // Load settings on mount
   useEffect(() => {
     fetchSettings();
@@ -75,6 +118,9 @@ export default function SettingsView() {
             name: s.name || "",
             phone: s.phone || "",
           });
+          if (Array.isArray(s.eggCategories)) {
+            setEggCategories(s.eggCategories);
+          }
         }
       }
     } catch (e) {
@@ -198,8 +244,231 @@ export default function SettingsView() {
     }
   };
 
+  const saveCategories = async (categoriesToSave) => {
+    setIsSaving(true);
+    try {
+      const cleaned = categoriesToSave
+        .filter((c) => String(c.name || "").trim() !== "")
+        .map((c) => ({
+          name: String(c.name).trim(),
+          pricePerPeti: Math.max(0, Number(c.pricePerPeti) || 0),
+        }));
+
+      const res = await fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ eggCategories: cleaned }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        const saved = data.settings?.eggCategories || cleaned;
+        setEggCategories(saved);
+        if (setSettings) {
+          setSettings((prev) => ({ ...prev, eggCategories: saved }));
+        }
+        if (refreshGlobalSettings) refreshGlobalSettings();
+        showToast("success", "Egg categories saved successfully!");
+      } else {
+        showToast("error", data.error || "Failed to save categories");
+      }
+    } catch (err) {
+      showToast("error", "Network error. Please try again.");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleAddCategory = async (e) => {
+    e.preventDefault();
+    const trimmedName = newCategory.name.trim();
+    const price = Number(newCategory.pricePerPeti);
+    if (!trimmedName) {
+      showToast("error", "Please enter a category name.");
+      return;
+    }
+    if (isNaN(price) || price < 0) {
+      showToast("error", "Please enter a valid price per peti.");
+      return;
+    }
+    if (eggCategories.some((c) => c.name.toLowerCase() === trimmedName.toLowerCase())) {
+      showToast("error", "This category already exists.");
+      return;
+    }
+    const updated = [...eggCategories, { name: trimmedName, pricePerPeti: price }];
+    setEggCategories(updated);
+    setNewCategory({ name: "", pricePerPeti: "" });
+    await saveCategories(updated);
+  };
+
+  const handleDeleteCategory = async (index) => {
+    const updated = eggCategories.filter((_, i) => i !== index);
+    setEggCategories(updated);
+    await saveCategories(updated);
+  };
+
+  // Fetch records for Delete Center when activeSection === 'delete_center' or deleteEntity changes
+  const loadEntityRecords = async (entity) => {
+    setIsLoadingRecords(true);
+    setSelectedIds([]);
+    try {
+      let url = "/api/orders?dateFilter=all&limit=200";
+      let key = "orders";
+      if (entity === "customers") {
+        url = "/api/customers?limit=250";
+        key = "customers";
+      } else if (entity === "stock") {
+        url = "/api/stock";
+        key = "stockInwards";
+      } else if (entity === "recoveries") {
+        url = "/api/recoveries?limit=200";
+        key = "recoveries";
+      } else if (entity === "expenses") {
+        url = "/api/expenses?dateFilter=all";
+        key = "expenses";
+      } else if (entity === "broken_eggs") {
+        url = "/api/broken-eggs";
+        key = "actions";
+      } else if (entity === "salesmen") {
+        url = "/api/salesmen";
+        key = "salesmen";
+      }
+
+      const res = await fetch(url);
+      if (res.ok) {
+        const data = await res.json();
+        const list =
+          entity === "broken_eggs"
+            ? data?.data?.actions || data?.actions || []
+            : data[key] || [];
+        setEntityRecords(Array.isArray(list) ? list : []);
+      }
+    } catch (err) {
+      console.error("Failed to load records for delete center:", err);
+      setEntityRecords([]);
+    } finally {
+      setIsLoadingRecords(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeSection === "delete_center") {
+      loadEntityRecords(deleteEntity);
+    }
+  }, [activeSection, deleteEntity]);
+
+  const handleSaveDeletePasskey = async (e) => {
+    e.preventDefault();
+    if (deletePasskeyForm.newDeletePasskey.trim().length < 4) {
+      showToast("error", "New passkey must be at least 4 characters.");
+      return;
+    }
+    setIsSaving(true);
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          currentDeletePasskey: deletePasskeyForm.currentDeletePasskey,
+          newDeletePasskey: deletePasskeyForm.newDeletePasskey,
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast("success", "Delete Passkey updated successfully!");
+        setDeletePasskeyForm({ currentDeletePasskey: "", newDeletePasskey: "" });
+      } else {
+        showToast("error", data.error || "Failed to update delete passkey");
+      }
+    } catch (err) {
+      showToast("error", "Network error. Please try again.");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const getCascadeWarningForEntity = (entity) => {
+    if (entity === "customers") {
+      return "Connected Records: Deleting selected customer(s) will ALSO permanently delete all their connected Orders/Bills and Recovery records.";
+    }
+    if (entity === "salesmen") {
+      return "Connected Records: Deleting selected salesman(s) will ALSO unassign their Customers and delete their connected Orders and Recoveries.";
+    }
+    if (entity === "recoveries") {
+      return "Connected Records: Deleting recovery record(s) will automatically restore the recovered udhaar back onto the Customer/Order balance.";
+    }
+    if (entity === "orders") {
+      return "Connected Records: Deleting order(s) will also clean up any settlement/recovery links referencing those invoices.";
+    }
+    return "";
+  };
+
+  const openDeleteModalForIds = (idsToDelete) => {
+    if (!idsToDelete || idsToDelete.length === 0) return;
+    setPasskeyModal({
+      isOpen: true,
+      entityType: deleteEntity,
+      ids: idsToDelete,
+      title: `Delete ${idsToDelete.length} ${deleteEntity.replace("_", " ")} record(s)?`,
+      description: `You are about to permanently delete ${idsToDelete.length} selected record(s) from ${deleteEntity.replace("_", " ")}.`,
+      cascadeWarning: getCascadeWarningForEntity(deleteEntity),
+    });
+  };
+
+  const openWipeAllDataModal = () => {
+    setPasskeyModal({
+      isOpen: true,
+      entityType: "all_data",
+      ids: ["ALL"],
+      title: "Delete ALL System Data?",
+      description:
+        "This will permanently wipe ALL Orders, Customers, Inventory Batches, Recoveries, Expenses, Broken Egg records, and Salesmen.",
+      cascadeWarning:
+        "Only your Admin account, Godam Settings, Egg Categories, and Delete Passkey will be preserved. All transactional data will be erased!",
+    });
+  };
+
+  const executeCenterDelete = async (passkey) => {
+    const targetEntity = passkeyModal.entityType || deleteEntity;
+    const res = await fetch("/api/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        entityType: targetEntity,
+        ids: passkeyModal.ids,
+        passkey,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      throw new Error(data.error || "Delete failed");
+    }
+
+    showToast("success", data.message || "Selected records deleted.");
+    setSelectedIds([]);
+    await loadEntityRecords(deleteEntity);
+
+    // Refresh global context data
+    if (fetchOrders) fetchOrders({ dateFilter: "all" });
+    if (fetchCustomers) fetchCustomers();
+    if (fetchStockInwards) fetchStockInwards();
+    if (fetchSalesmen) fetchSalesmen();
+    if (fetchExpenses) fetchExpenses("all");
+    if (fetchBrokenEggs) fetchBrokenEggs();
+    if (fetchStats) fetchStats();
+  };
+
+  const filteredEntityRecords = useMemo(() => {
+    const q = deleteSearch.trim().toLowerCase();
+    if (!q) return entityRecords;
+    return entityRecords.filter((rec) =>
+      JSON.stringify(rec).toLowerCase().includes(q)
+    );
+  }, [entityRecords, deleteSearch]);
+
   const sections = [
     { id: "godam", label: "Godam Details", icon: Building2 },
+    { id: "categories", label: "Egg Categories", icon: Layers },
+    { id: "delete_center", label: "Delete & Passkey", icon: Trash2 },
     { id: "profile", label: "Admin Profile", icon: User },
     { id: "password", label: "Change Password", icon: Lock },
   ];
@@ -386,7 +655,428 @@ export default function SettingsView() {
         </form>
       )}
 
-      {/* ========== SECTION 2: ADMIN PROFILE ========== */}
+      {/* ========== SECTION 2: EGG CATEGORIES ========== */}
+      {activeSection === "categories" && (
+        <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
+          <div className="p-5 sm:p-6 border-b border-slate-100">
+            <div className="flex items-center gap-3">
+              <div className="w-8 h-8 rounded-xl bg-amber-100 flex items-center justify-center">
+                <Layers className="w-4 h-4 text-amber-800" />
+              </div>
+              <div>
+                <h3 className="font-bold text-sm text-slate-900">Egg Categories & Default Peti Rates</h3>
+                <p className="text-[11px] text-slate-500">
+                  Add categories like Flore with their per-peti price for auto-selection in Inventory Management
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="p-5 sm:p-6 space-y-5">
+            {/* Add New Category Form */}
+            <form onSubmit={handleAddCategory} className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+              <p className="text-xs font-extrabold text-slate-800">Add New Category</p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <input
+                  type="text"
+                  placeholder="Category Name (e.g. Flore)"
+                  value={newCategory.name}
+                  onChange={(e) => setNewCategory({ ...newCategory, name: e.target.value })}
+                  className="w-full text-sm font-semibold bg-white border border-slate-300 rounded-xl px-3.5 py-2 focus:outline-none focus:ring-2 focus:ring-teal-700"
+                />
+                <input
+                  type="number"
+                  min="0"
+                  placeholder="Price / Peti (e.g. 6000)"
+                  value={newCategory.pricePerPeti}
+                  onChange={(e) => setNewCategory({ ...newCategory, pricePerPeti: e.target.value })}
+                  className="w-full text-sm font-semibold bg-white border border-slate-300 rounded-xl px-3.5 py-2 focus:outline-none focus:ring-2 focus:ring-teal-700"
+                />
+                <button
+                  type="submit"
+                  disabled={isSaving}
+                  className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#044E45] hover:bg-[#033c35] text-white font-bold text-xs sm:text-sm transition-all disabled:opacity-60 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Add Category</span>
+                </button>
+              </div>
+            </form>
+
+            {/* Existing Categories List */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-700">
+                  Saved Categories ({eggCategories.length})
+                </span>
+                <button
+                  type="button"
+                  disabled={isSaving}
+                  onClick={() => saveCategories(eggCategories)}
+                  className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 font-bold text-xs transition-all disabled:opacity-60 cursor-pointer"
+                >
+                  {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                  <span>Save Changes</span>
+                </button>
+              </div>
+
+              {eggCategories.length === 0 ? (
+                <p className="text-xs text-slate-400 py-6 text-center border border-dashed border-slate-200 rounded-2xl">
+                  No categories added yet. Add your first category above.
+                </p>
+              ) : (
+                <div className="divide-y divide-slate-100 border border-slate-200 rounded-2xl overflow-hidden">
+                  {eggCategories.map((cat, idx) => (
+                    <div key={idx} className="p-3 bg-white flex flex-wrap sm:flex-nowrap items-center gap-2.5">
+                      <input
+                        type="text"
+                        value={cat.name}
+                        onChange={(e) => {
+                          const next = [...eggCategories];
+                          next[idx] = { ...next[idx], name: e.target.value };
+                          setEggCategories(next);
+                        }}
+                        className="flex-1 min-w-[140px] text-xs sm:text-sm font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-amber-400"
+                      />
+                      <div className="flex items-center gap-1.5 w-36">
+                        <span className="text-xs font-bold text-slate-400">Rs.</span>
+                        <input
+                          type="number"
+                          min="0"
+                          value={cat.pricePerPeti}
+                          onChange={(e) => {
+                            const next = [...eggCategories];
+                            next[idx] = { ...next[idx], pricePerPeti: e.target.value };
+                            setEggCategories(next);
+                          }}
+                          className="w-full text-xs sm:text-sm font-black text-slate-900 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-amber-400"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCategory(idx)}
+                        className="p-2 rounded-xl text-red-500 hover:bg-red-50 hover:text-red-700 transition-colors cursor-pointer"
+                        title="Delete category"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Card 3: Danger Zone - Delete ALL Data */}
+          <div className="bg-red-50/70 rounded-3xl border-2 border-red-200 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <h4 className="font-black text-sm text-red-900 flex items-center gap-1.5">
+                <ShieldAlert className="w-4 h-4 text-red-600" />
+                <span>Delete All Data (Complete Wipe)</span>
+              </h4>
+              <p className="text-xs text-red-700 font-medium">
+                Permanently erase all Orders, Customers, Inventory, Recoveries, Expenses, Broken Eggs &amp; Salesmen. Admin settings remain safe.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={openWipeAllDataModal}
+              className="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-sm shrink-0 cursor-pointer"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>Delete All Data</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ========== SECTION 3: DELETE CENTER & PASSKEY ========== */}
+      {activeSection === "delete_center" && (
+        <div className="space-y-5">
+          {/* Card 1: Delete Passkey Configuration */}
+          <form
+            onSubmit={handleSaveDeletePasskey}
+            className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden"
+          >
+            <div className="p-5 border-b border-slate-100 flex items-center gap-3">
+              <div className="w-8 h-8 rounded-xl bg-red-50 flex items-center justify-center">
+                <KeyRound className="w-4 h-4 text-red-600" />
+              </div>
+              <div>
+                <h3 className="font-bold text-sm text-slate-900">Delete Passkey Security</h3>
+                <p className="text-[11px] text-slate-500">
+                  Required before deleting any single or bulk records (Default: 1234)
+                </p>
+              </div>
+            </div>
+
+            <div className="p-5 grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+              <div>
+                <label className="text-xs font-bold text-slate-700 block mb-1">
+                  Current Passkey *
+                </label>
+                <input
+                  type="password"
+                  required
+                  placeholder="Default: 1234"
+                  value={deletePasskeyForm.currentDeletePasskey}
+                  onChange={(e) =>
+                    setDeletePasskeyForm({
+                      ...deletePasskeyForm,
+                      currentDeletePasskey: e.target.value,
+                    })
+                  }
+                  className="w-full text-xs font-bold bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-bold text-slate-700 block mb-1">
+                  New Passkey *
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={4}
+                  placeholder="Min 4 characters"
+                  value={deletePasskeyForm.newDeletePasskey}
+                  onChange={(e) =>
+                    setDeletePasskeyForm({
+                      ...deletePasskeyForm,
+                      newDeletePasskey: e.target.value,
+                    })
+                  }
+                  className="w-full text-xs font-bold bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={isSaving}
+                className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-400 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                <span>Update Passkey</span>
+              </button>
+            </div>
+          </form>
+
+          {/* Card 2: Bulk & Single Record Delete Center */}
+          <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
+            <div className="p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-xl bg-red-100 flex items-center justify-center">
+                  <ShieldAlert className="w-4 h-4 text-red-700" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm text-slate-900">Data Delete Center</h3>
+                  <p className="text-[11px] text-slate-500">
+                    Select records to delete — connected records are also cleaned up automatically
+                  </p>
+                </div>
+              </div>
+
+              {selectedIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => openDeleteModalForIds(selectedIds)}
+                  className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete Selected ({selectedIds.length})</span>
+                </button>
+              )}
+            </div>
+
+            <div className="p-5 space-y-4">
+              {/* Entity Type Selector */}
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { id: "orders", label: "Orders / Bills" },
+                  { id: "customers", label: "Customers" },
+                  { id: "stock", label: "Inventory Batches" },
+                  { id: "recoveries", label: "Recoveries" },
+                  { id: "expenses", label: "Expenses" },
+                  { id: "broken_eggs", label: "Broken Eggs" },
+                  { id: "salesmen", label: "Salesmen" },
+                ].map((ent) => (
+                  <button
+                    key={ent.id}
+                    type="button"
+                    onClick={() => setDeleteEntity(ent.id)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                      deleteEntity === ent.id
+                        ? "bg-slate-900 text-amber-300 border-slate-900"
+                        : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                    }`}
+                  >
+                    {ent.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Cascade Info Banner */}
+              {getCascadeWarningForEntity(deleteEntity) && (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 font-semibold">
+                  {getCascadeWarningForEntity(deleteEntity)}
+                </div>
+              )}
+
+              {/* Search & Select All */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="relative flex-1 min-w-[200px]">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    placeholder="Search records..."
+                    value={deleteSearch}
+                    onChange={(e) => setDeleteSearch(e.target.value)}
+                    className="w-full pl-8 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white"
+                  />
+                </div>
+
+                {filteredEntityRecords.length > 0 && (
+                  <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer px-3 py-2 rounded-xl bg-slate-50 border border-slate-200">
+                    <input
+                      type="checkbox"
+                      checked={
+                        filteredEntityRecords.length > 0 &&
+                        filteredEntityRecords.every((r) =>
+                          selectedIds.includes(r._id || r.id)
+                        )
+                      }
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setSelectedIds(filteredEntityRecords.map((r) => r._id || r.id));
+                        } else {
+                          setSelectedIds([]);
+                        }
+                      }}
+                      className="rounded border-slate-300 text-red-600 focus:ring-red-500"
+                    />
+                    <span>Select All ({filteredEntityRecords.length})</span>
+                  </label>
+                )}
+              </div>
+
+              {/* Records List */}
+              {isLoadingRecords ? (
+                <div className="py-10 text-center text-slate-400 flex flex-col items-center gap-2">
+                  <Loader2 className="w-6 h-6 animate-spin text-red-500" />
+                  <span className="text-xs font-semibold">Loading records...</span>
+                </div>
+              ) : filteredEntityRecords.length === 0 ? (
+                <p className="text-xs text-slate-400 text-center py-8 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+                  No records found in {deleteEntity.replace("_", " ")}.
+                </p>
+              ) : (
+                <div className="max-h-80 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-2xl">
+                  {filteredEntityRecords.map((rec) => {
+                    const recId = rec._id || rec.id;
+                    const isChecked = selectedIds.includes(recId);
+                    const primaryTitle =
+                      rec.shopName ||
+                      rec.supplier ||
+                      rec.name ||
+                      rec.title ||
+                      rec.category ||
+                      rec.actionType ||
+                      rec.id;
+                    const subTitle = [
+                      rec.invoiceNo ? `#${rec.invoiceNo}` : rec.batchId || rec.recoveryNo || "",
+                      rec.phone || "",
+                      rec.date || "",
+                      rec.totalAmount !== undefined
+                        ? `Rs. ${Number(rec.totalAmount).toLocaleString()}`
+                        : rec.totalCost !== undefined
+                        ? `Rs. ${Number(rec.totalCost).toLocaleString()}`
+                        : rec.amount !== undefined
+                        ? `Rs. ${Number(rec.amount).toLocaleString()}`
+                        : rec.pendingUdhaar !== undefined
+                        ? `Udhaar: Rs. ${Number(rec.pendingUdhaar).toLocaleString()}`
+                        : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" • ");
+
+                    return (
+                      <div
+                        key={recId}
+                        className={`p-3 flex items-center justify-between gap-3 text-xs transition-colors ${
+                          isChecked ? "bg-red-50/60" : "bg-white hover:bg-slate-50"
+                        }`}
+                      >
+                        <label className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setSelectedIds((prev) => [...prev, recId]);
+                              } else {
+                                setSelectedIds((prev) => prev.filter((id) => id !== recId));
+                              }
+                            }}
+                            className="rounded border-slate-300 text-red-600 focus:ring-red-500 shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <span className="font-extrabold text-slate-900 block truncate">
+                              {primaryTitle}
+                            </span>
+                            <span className="text-[11px] text-slate-500 block truncate">
+                              {subTitle}
+                            </span>
+                          </div>
+                        </label>
+
+                        <button
+                          type="button"
+                          onClick={() => openDeleteModalForIds([recId])}
+                          className="p-2 rounded-xl text-red-500 hover:bg-red-100 hover:text-red-700 transition-colors cursor-pointer shrink-0"
+                          title="Delete this single record"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Card 3: Danger Zone - Delete ALL Data */}
+          <div className="bg-red-50/70 rounded-3xl border-2 border-red-200 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <h4 className="font-black text-sm text-red-900 flex items-center gap-1.5">
+                <ShieldAlert className="w-4 h-4 text-red-600" />
+                <span>Delete All Data (Complete Wipe)</span>
+              </h4>
+              <p className="text-xs text-red-700 font-medium">
+                Permanently erase all Orders, Customers, Inventory, Recoveries, Expenses, Broken Eggs &amp; Salesmen. Admin settings remain safe.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={openWipeAllDataModal}
+              className="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-sm shrink-0 cursor-pointer"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>Delete All Data</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Passkey Confirmation Modal for Delete Center */}
+      <PasskeyConfirmModal
+        isOpen={passkeyModal.isOpen}
+        onClose={() => setPasskeyModal((p) => ({ ...p, isOpen: false }))}
+        onConfirm={executeCenterDelete}
+        title={passkeyModal.title}
+        description={passkeyModal.description}
+        cascadeWarning={passkeyModal.cascadeWarning}
+      />
+
+      {/* ========== SECTION 4: ADMIN PROFILE ========== */}
       {activeSection === "profile" && (
         <form onSubmit={saveProfile} className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
           <div className="p-5 sm:p-6 border-b border-slate-100">

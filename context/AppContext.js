@@ -112,6 +112,12 @@ export function AppProvider({ children }) {
       godamPhone: "",
       godamCity: "",
       eggsPetiSize: 360,
+      eggCategories: [
+        { name: "Flore", pricePerPeti: 6000 },
+        { name: "Grade-A White (Large)", pricePerPeti: 7100 },
+        { name: "Grade-A White (Medium)", pricePerPeti: 6800 },
+        { name: "Golden Desi Eggs", pricePerPeti: 8500 },
+      ],
     };
   });
 
@@ -128,6 +134,7 @@ export function AppProvider({ children }) {
             godamPhone: s.godamPhone || "",
             godamCity: s.godamCity || "",
             eggsPetiSize: Number(s.eggsPetiSize) || 360,
+            eggCategories: Array.isArray(s.eggCategories) ? s.eggCategories : [],
           };
           setSettings(sanitized);
           if (typeof window !== "undefined") {
@@ -373,6 +380,27 @@ export function AppProvider({ children }) {
     );
     fetchStats();
     return updatedRecord;
+  };
+
+  // Record a payment towards supplier balance (clearing udhaar/baqaya on stock inward)
+  const recordStockPayment = async (paymentPayload) => {
+    const res = await fetch("/api/stock", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(paymentPayload),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      throw new Error(data.error || "Failed to record supplier payment");
+    }
+    if (data.stockInward) {
+      setStockInwards((prev) =>
+        prev.map((item) => (item.id === data.stockInward.id ? data.stockInward : item))
+      );
+      fetchStats();
+      return data.stockInward;
+    }
+    return null;
   };
 
   // Broken Eggs Operations
@@ -707,6 +735,7 @@ export function AppProvider({ children }) {
         fetchStockInwards,
         addStockInward,
         updateStockInward,
+        recordStockPayment,
         isStockLoading,
         salesmen,
         fetchSalesmen,

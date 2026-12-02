@@ -21,9 +21,11 @@ export default function SalesmanNewCustomerModal({
   onClose,
   activeSalesman,
   prefill = {},
+  customerToEdit = null,
   onCustomerAdded,
 }) {
-  const { addCustomer, fetchCustomers } = useApp();
+  const { addCustomer, updateCustomer, fetchCustomers } = useApp();
+  const isEditing = !!customerToEdit;
 
   const [form, setForm] = useState({
     shopName: prefill.shopName || "",
@@ -34,21 +36,32 @@ export default function SalesmanNewCustomerModal({
     notes: "",
   });
 
-  // Keep prefill in sync when modal opens
+  // Keep prefill or customerToEdit in sync when modal opens
   React.useEffect(() => {
     if (isOpen) {
-      setForm({
-        shopName: prefill.shopName || "",
-        shopkeeperName: prefill.shopkeeperName || "",
-        phone: prefill.phone || "",
-        area: prefill.area || activeSalesman?.route || "",
-        openingBalance: "0",
-        notes: "",
-      });
+      if (customerToEdit) {
+        setForm({
+          shopName: customerToEdit.shopName || "",
+          shopkeeperName: customerToEdit.shopkeeperName || "",
+          phone: customerToEdit.phone || "",
+          area: customerToEdit.area || activeSalesman?.route || "",
+          openingBalance: String(customerToEdit.openingBalance ?? "0"),
+          notes: customerToEdit.notes || "",
+        });
+      } else {
+        setForm({
+          shopName: prefill.shopName || "",
+          shopkeeperName: prefill.shopkeeperName || "",
+          phone: prefill.phone || "",
+          area: prefill.area || activeSalesman?.route || "",
+          openingBalance: "0",
+          notes: "",
+        });
+      }
       setErrorMsg("");
       setSuccessMsg("");
     }
-  }, [isOpen, prefill, activeSalesman?.route]);
+  }, [isOpen, prefill, customerToEdit, activeSalesman?.route]);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
@@ -83,9 +96,18 @@ export default function SalesmanNewCustomerModal({
         notes: form.notes.trim() || "",
       };
 
-      const result = await addCustomer(payload);
+      const result = isEditing
+        ? await updateCustomer({
+            ...payload,
+            id: customerToEdit.id || customerToEdit._id,
+          })
+        : await addCustomer(payload);
       if (result.success && result.customer) {
-        setSuccessMsg(`✓ Customer "${result.customer.shopName}" kamyabi se add hogaya!`);
+        setSuccessMsg(
+          isEditing
+            ? `✓ Customer "${result.customer.shopName}" update hogaya!`
+            : `✓ Customer "${result.customer.shopName}" kamyabi se add hogaya!`
+        );
         // Refresh customer list for suggestions
         if (typeof fetchCustomers === "function") {
           fetchCustomers();
@@ -121,7 +143,7 @@ export default function SalesmanNewCustomerModal({
             </div>
             <div>
               <h3 className="font-extrabold text-base text-white leading-tight">
-                Naya Customer Add Karein
+                {isEditing ? "Customer Edit Karein" : "Naya Customer Add Karein"}
               </h3>
               <p className="text-[11px] text-teal-200">
                 {activeSalesman ? `Salesman: ${activeSalesman.name}` : "Add Shop Profile"}
@@ -275,7 +297,7 @@ export default function SalesmanNewCustomerModal({
               ) : (
                 <>
                   <UserPlus className="w-4 h-4" />
-                  <span>Save & Add Customer</span>
+                  <span>{isEditing ? "Update Customer" : "Save & Add Customer"}</span>
                 </>
               )}
             </button>

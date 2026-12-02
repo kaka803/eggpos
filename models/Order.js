@@ -58,6 +58,11 @@ const OrderSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    category: {
+      type: String,
+      trim: true,
+      default: "",
+    },
     grossEggs: {
       type: Number,
       required: true,

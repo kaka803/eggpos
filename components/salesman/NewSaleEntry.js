@@ -35,7 +35,18 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
     EGGS_PER_PETI,
     customers,
     fetchCustomers,
+    settings,
   } = useApp();
+
+  const eggCategories =
+    Array.isArray(settings?.eggCategories) && settings.eggCategories.length > 0
+      ? settings.eggCategories
+      : [
+          { name: "Flore", pricePerPeti: 6000 },
+          { name: "Grade-A White (Large)", pricePerPeti: 7100 },
+          { name: "Grade-A White (Medium)", pricePerPeti: 6800 },
+          { name: "Golden Desi Eggs", pricePerPeti: 8500 },
+        ];
 
   const [isUploading, setIsUploading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -48,8 +59,10 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
     phone: "",
     area: "",
     photoUrl: null,
+    category: eggCategories[0]?.name || "Flore",
     petis: "1",       // stored as string so backspace/clear works
     trays: "",        // 1 Tray = 30 eggs
+    khulayAnday: "",  // individual loose eggs
     brokenEggs: "",   // empty string = 0 for math
     govtRatePerPeti: "7600",
     ratePerPeti: "7300",
@@ -289,7 +302,8 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
   const EGGS_PER_TRAY = 30;
   const petisCount = Number(form.petis) || 0;
   const traysCount = Number(form.trays) || 0;
-  const looseCount = traysCount * EGGS_PER_TRAY;
+  const khulayAndayCount = Number(form.khulayAnday) || 0;
+  const looseCount = traysCount * EGGS_PER_TRAY + khulayAndayCount;
   const grossEggs = petisCount * EGGS_PER_PETI + looseCount;
   const brokenCount = Math.min(grossEggs, Number(form.brokenEggs) || 0);
   const netEggs = Math.max(0, grossEggs - brokenCount);
@@ -299,7 +313,8 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
   const singleEggRate = petiRate > 0 ? petiRate / EGGS_PER_PETI : 0;
   const trayRate = singleEggRate * EGGS_PER_TRAY; // Rate per tray = ratePerPeti / 12
   const traysAmount = Math.round(traysCount * trayRate);
-  const grossBill = petisCount * petiRate + traysAmount;
+  const khulayAndayAmount = Math.round(khulayAndayCount * singleEggRate);
+  const grossBill = petisCount * petiRate + traysAmount + khulayAndayAmount;
   // Per business rule: Broken eggs are recorded for warehouse stock tracking, but NOT deducted from customer bill
   const brokenDeduction = 0;
   const totalBill = grossBill;
@@ -307,6 +322,17 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
   // Previous balance and grand total math
   const previousUdhaarTotal = pendingUdhaar.hasPending ? pendingUdhaar.total : 0;
   const grandTotal = totalBill + previousUdhaarTotal;
+
+  // Helper to recompute paidAmount when quantity/rate fields change
+  const getSyncedPaidAmount = (nextPetis, nextTrays, nextKhulay, nextRate, prevPaid) => {
+    const tAmount = Math.round((Number(nextTrays) || 0) * ((Number(nextRate) || 0) / 12));
+    const kAmount = Math.round((Number(nextKhulay) || 0) * ((Number(nextRate) || 0) / EGGS_PER_PETI));
+    const saleTotal = Math.max(0, (Number(nextPetis) || 0) * (Number(nextRate) || 0) + tAmount + kAmount);
+    if (paymentPreset === "full") return String(saleTotal + previousUdhaarTotal);
+    if (paymentPreset === "current") return String(saleTotal);
+    if (paymentPreset === "credit") return "0";
+    return prevPaid;
+  };
 
   // Amount paid depends on preset or custom input
   const paid =
@@ -410,7 +436,9 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
         photoUrl: form.photoUrl,
         petis: petisCount,
         trays: traysCount,
+        khulayAnday: khulayAndayCount,
         looseEggs: looseCount,
+        category: form.category || "",
         grossEggs: grossEggs,
         brokenEggs: brokenCount, // Toote hue anday
         netEggs: netEggs,
@@ -451,8 +479,10 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
         phone: "",
         area: "",
         photoUrl: null,
+        category: form.category || eggCategories[0]?.name || "Flore",
         petis: "1",
         trays: "",
+        khulayAnday: "",
         brokenEggs: "",
         govtRatePerPeti: form.govtRatePerPeti || "7600",
         ratePerPeti: form.ratePerPeti || "7300",
@@ -982,6 +1012,29 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
           </span>
         </div>
 
+        {/* Egg Category Selector (Internal Admin Record Only - Not on Invoice) */}
+        <div className="bg-white p-3 rounded-xl border border-amber-200/80 space-y-1">
+          <div className="flex items-center justify-between">
+            <label className="text-xs font-bold text-slate-800">
+              Egg Category
+            </label>
+            <span className="text-[10px] text-slate-400 font-medium">
+              Admin record only
+            </span>
+          </div>
+          <select
+            value={form.category}
+            onChange={(e) => setForm({ ...form, category: e.target.value })}
+            className="w-full text-xs font-bold text-slate-900 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-amber-400 focus:bg-white"
+          >
+            {eggCategories.map((cat) => (
+              <option key={cat.name} value={cat.name}>
+                {cat.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
         {/* Petis Touch Stepper */}
         <div>
           <div className="flex items-center justify-between mb-1.5 text-xs">
@@ -1011,14 +1064,7 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
                     ...prev,
                     petis: raw,
                     ...(raw !== "" && {
-                      paidAmount:
-                        paymentPreset === "full"
-                          ? String(Math.max(0, Number(raw) * petiRate + traysAmount + previousUdhaarTotal))
-                          : paymentPreset === "current"
-                          ? String(Math.max(0, Number(raw) * petiRate + traysAmount))
-                          : paymentPreset === "credit"
-                          ? "0"
-                          : prev.paidAmount,
+                      paidAmount: getSyncedPaidAmount(raw, prev.trays, prev.khulayAnday, prev.ratePerPeti, prev.paidAmount),
                     }),
                   }));
                 }}
@@ -1081,22 +1127,11 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
                 value={form.trays}
                 onChange={(e) => {
                   const raw = e.target.value;
-                  const newTrays = Number(raw) || 0;
-                  const newTraysAmount = Math.round(newTrays * (petiRate / 12));
-                  const newGross = petisCount * petiRate + newTraysAmount;
-                  const newGrand = newGross + previousUdhaarTotal;
                   setForm((prev) => ({
                     ...prev,
                     trays: raw,
                     ...(raw !== "" && {
-                      paidAmount:
-                        paymentPreset === "full"
-                          ? String(newGrand)
-                          : paymentPreset === "current"
-                          ? String(newGross)
-                          : paymentPreset === "credit"
-                          ? "0"
-                          : prev.paidAmount,
+                      paidAmount: getSyncedPaidAmount(prev.petis, raw, prev.khulayAnday, prev.ratePerPeti, prev.paidAmount),
                     }),
                   }));
                 }}
@@ -1115,20 +1150,10 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
                   key={t}
                   type="button"
                   onClick={() => {
-                    const newTraysAmount = Math.round(t * (petiRate / 12));
-                    const newGross = petisCount * petiRate + newTraysAmount;
-                    const newGrand = newGross + previousUdhaarTotal;
                     setForm((prev) => ({
                       ...prev,
                       trays: String(t),
-                      paidAmount:
-                        paymentPreset === "full"
-                          ? String(newGrand)
-                          : paymentPreset === "current"
-                          ? String(newGross)
-                          : paymentPreset === "credit"
-                          ? "0"
-                          : prev.paidAmount,
+                      paidAmount: getSyncedPaidAmount(prev.petis, t, prev.khulayAnday, prev.ratePerPeti, prev.paidAmount),
                     }));
                   }}
                   className={`px-2.5 py-2 rounded-xl text-xs font-bold border transition-colors shrink-0 cursor-pointer ${
@@ -1141,6 +1166,39 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
                 </button>
               ))}
             </div>
+          </div>
+        </div>
+
+        {/* Khulay Anday (Individual Loose Eggs) */}
+        <div className="bg-white p-3 rounded-xl border border-slate-200/90 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <label className="text-xs font-bold text-slate-800 block">
+              Khulay Anday (Loose Eggs)
+            </label>
+            <span className="text-[10px] text-slate-500 block">
+              {khulayAndayCount > 0
+                ? `${khulayAndayCount} Eggs = Rs. ${khulayAndayAmount.toLocaleString()}`
+                : "Extra single eggs (1–29)"}
+            </span>
+          </div>
+
+          <div className="w-24 shrink-0">
+            <input
+              type="number"
+              min="0"
+              placeholder="0"
+              value={form.khulayAnday}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setForm((prev) => ({
+                  ...prev,
+                  khulayAnday: raw,
+                  paidAmount: getSyncedPaidAmount(prev.petis, prev.trays, raw, prev.ratePerPeti, prev.paidAmount),
+                }));
+              }}
+              onBlur={(e) => { if (e.target.value === "") setForm((p) => ({ ...p, khulayAnday: "" })); }}
+              className="w-full text-center text-xs font-black bg-slate-50 border border-slate-300 rounded-xl py-2 focus:outline-none focus:ring-2 focus:ring-amber-400 focus:bg-white"
+            />
           </div>
         </div>
 
@@ -1191,21 +1249,10 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
                 value={form.ratePerPeti}
                 onChange={(e) => {
                   const raw = e.target.value;
-                  const newPetiRate = Number(raw) || 0;
-                  const newTraysAmount = Math.round(traysCount * (newPetiRate / 12));
-                  const newGross = petisCount * newPetiRate + newTraysAmount;
-                  const newGrand = newGross + previousUdhaarTotal;
                   setForm((prev) => ({
                     ...prev,
                     ratePerPeti: raw,
-                    paidAmount:
-                      paymentPreset === "full"
-                        ? String(newGrand)
-                        : paymentPreset === "current"
-                        ? String(newGross)
-                        : paymentPreset === "credit"
-                        ? "0"
-                        : prev.paidAmount,
+                    paidAmount: getSyncedPaidAmount(prev.petis, prev.trays, prev.khulayAnday, raw, prev.paidAmount),
                   }));
                 }}
                 onBlur={(e) => { if (e.target.value === "") setForm((p) => ({ ...p, ratePerPeti: "0" })); }}

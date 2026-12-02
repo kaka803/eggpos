@@ -264,6 +264,7 @@ export async function GET(req) {
       petis: o.petis,
       trays: o.trays || (o.looseEggs ? Math.floor(o.looseEggs / 30) : 0),
       looseEggs: o.looseEggs || 0,
+      category: o.category || "",
       grossEggs: o.grossEggs || o.petis * EGGS_PER_PETI + (o.looseEggs || 0),
       brokenEggs: o.brokenEggs || 0,
       netEggs: o.netEggs || (o.petis * EGGS_PER_PETI + (o.looseEggs || 0) - (o.brokenEggs || 0)),
@@ -318,8 +319,12 @@ export async function POST(req) {
 
     const EGGS_PER_TRAY = 30;
     const petis = Number(data.petis) || 0;
-    const trays = Number(data.trays) || (data.looseEggs ? Math.floor(Number(data.looseEggs) / EGGS_PER_TRAY) : 0);
-    const looseEggs = Number(data.looseEggs) || trays * EGGS_PER_TRAY;
+    const trays = Number(data.trays) || 0;
+    const khulayAnday = Number(data.khulayAnday) || 0;
+    const looseEggs =
+      data.looseEggs !== undefined && data.looseEggs !== ""
+        ? Number(data.looseEggs) || 0
+        : trays * EGGS_PER_TRAY + khulayAnday;
     const ratePerPeti = Number(data.ratePerPeti) || 0;
     const govtRatePerPeti = Number(data.govtRatePerPeti) || ratePerPeti;
     const singleEggRate = ratePerPeti / EGGS_PER_PETI;
@@ -330,7 +335,9 @@ export async function POST(req) {
 
     // 1 Peti = 12 Trays = 360 eggs. Rate per tray = ratePerPeti / 12
     const traysAmount = Math.round(trays * (ratePerPeti / 12));
-    const grossBill = petis * ratePerPeti + traysAmount;
+    const extraSingleEggs = Math.max(0, looseEggs - trays * EGGS_PER_TRAY);
+    const extraLooseAmount = Math.round(extraSingleEggs * singleEggRate);
+    const grossBill = petis * ratePerPeti + traysAmount + extraLooseAmount;
     // Per business rule: broken eggs are tracked for warehouse pool, but NOT deducted from customer bill
     const brokenDeduction = 0;
     const currentSaleAmount = grossBill;
@@ -388,6 +395,7 @@ export async function POST(req) {
       petis,
       trays,
       looseEggs,
+      category: data.category || "",
       grossEggs,
       brokenEggs,
       netEggs,
@@ -447,7 +455,9 @@ export async function POST(req) {
         hasPhoto: newOrder.hasPhoto,
         photoUrl: newOrder.photoUrl,
         petis: newOrder.petis,
+        trays: newOrder.trays,
         looseEggs: newOrder.looseEggs,
+        category: newOrder.category || "",
         grossEggs: newOrder.grossEggs,
         brokenEggs: newOrder.brokenEggs,
         netEggs: newOrder.netEggs,
@@ -540,6 +550,7 @@ export async function PUT(req) {
           area: data.area ?? existing.area,
           petis,
           looseEggs,
+          category: data.category ?? existing.category ?? "",
           grossEggs,
           brokenEggs,
           netEggs,
@@ -577,7 +588,9 @@ export async function PUT(req) {
         hasPhoto: updated.hasPhoto,
         photoUrl: updated.photoUrl,
         petis: updated.petis,
+        trays: updated.trays,
         looseEggs: updated.looseEggs,
+        category: updated.category || "",
         grossEggs: updated.grossEggs,
         brokenEggs: updated.brokenEggs,
         netEggs: updated.netEggs,

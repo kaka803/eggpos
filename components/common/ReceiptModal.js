@@ -107,102 +107,100 @@ export default function ReceiptModal() {
         <div
           ref={receiptRef}
           id="printable-receipt"
-          className="bg-white text-black p-6 font-mono text-[11px] leading-snug shadow-xl border border-neutral-300 select-text"
+          className="bg-white text-neutral-900 p-5 sm:p-6 font-mono text-[11px] leading-relaxed shadow-xl border border-neutral-300 select-text"
           style={{
             fontFamily: "'Courier New', Courier, monospace",
           }}
         >
-          {/* Top Left-Aligned Header */}
-          <div className="space-y-0.5">
-            <h1 className="font-bold text-xs tracking-wide uppercase text-black">
+          {/* Top Header: Godam Name & Contact */}
+          <div className="text-center pb-2.5 border-b-2 border-dashed border-neutral-800 space-y-0.5">
+            <h1 className="font-black text-sm tracking-wide uppercase text-black">
               {godamName}
             </h1>
             {addressLine && (
-              <p className="uppercase text-[10px]">LOCATION :{addressLine}</p>
+              <p className="uppercase text-[10px] font-semibold text-neutral-700">
+                {addressLine}
+              </p>
             )}
             {godamPhone && (
-              <p className="text-[10px]">TEL      :{godamPhone}</p>
+              <p className="text-[10px] font-bold text-neutral-800">
+                TEL: {godamPhone}
+              </p>
             )}
           </div>
 
-          <div className="my-2 space-y-0.5 text-[10px]">
-            <div className="flex">
-              <span className="w-20">DATE</span>
-              <span>: {activeReceipt.date} {activeReceipt.time || ""}</span>
+          {/* Invoice & Salesman Meta */}
+          <div className="py-2 border-b border-dashed border-neutral-400 space-y-0.5 text-[10.5px]">
+            <div className="flex justify-between">
+              <span className="text-neutral-600">INVOICE:</span>
+              <span className="font-black text-black">#{activeReceipt.id || activeReceipt.invoiceNo || "-"}</span>
             </div>
-            <div className="flex">
-              <span className="w-20">INVOICE</span>
-              <span>: #{activeReceipt.id || activeReceipt.invoiceNo || "-"}</span>
+            <div className="flex justify-between">
+              <span className="text-neutral-600">DATE:</span>
+              <span className="font-bold text-neutral-900">{activeReceipt.date} {activeReceipt.time || ""}</span>
             </div>
-            <div className="flex">
-              <span className="w-20">CASHIER</span>
-              <span>: {activeReceipt.salesmanName || "Salesman"}</span>
+            <div className="flex justify-between">
+              <span className="text-neutral-600">SALESMAN:</span>
+              <span className="font-bold text-neutral-900">{activeReceipt.salesmanName || "Salesman"}</span>
             </div>
           </div>
 
-          <div className="my-2 space-y-0.5 text-[10px]">
-            <div className="flex font-bold">
-              <span className="w-20">SHOP</span>
-              <span className="uppercase">: {activeReceipt.shopName || "CASH CUSTOMER"}</span>
+          {/* Customer / Shop Info */}
+          <div className="py-2 border-b-2 border-neutral-900 space-y-0.5 text-[10.5px]">
+            <div className="flex">
+              <span className="w-20 text-neutral-600 shrink-0">SHOP</span>
+              <span className="font-black uppercase text-black">: {activeReceipt.shopName || "CASH CUSTOMER"}</span>
             </div>
             <div className="flex">
-              <span className="w-20">CUSTOMER</span>
-              <span>: {activeReceipt.shopkeeperName || "-"}</span>
+              <span className="w-20 text-neutral-600 shrink-0">CUSTOMER</span>
+              <span className="font-bold text-neutral-900">: {activeReceipt.shopkeeperName || "-"}</span>
             </div>
             <div className="flex">
-              <span className="w-20">PHONE</span>
-              <span>: {activeReceipt.phone || "-"}</span>
+              <span className="w-20 text-neutral-600 shrink-0">PHONE</span>
+              <span className="font-bold text-neutral-900">: {activeReceipt.phone || "-"}</span>
             </div>
             {activeReceipt.area && (
               <div className="flex">
-                <span className="w-20">LOCATION</span>
-                <span>: {activeReceipt.area}</span>
+                <span className="w-20 text-neutral-600 shrink-0">AREA</span>
+                <span className="text-neutral-800">: {activeReceipt.area}</span>
               </div>
             )}
           </div>
 
-          {/* Double Line Divider */}
-          <div className="text-black select-none tracking-tighter font-bold my-1 text-[11px]">
-            ========================================
-          </div>
-
           {/* Table Header */}
-          <div className="flex justify-between font-bold text-[10px] py-0.5">
+          <div className="flex justify-between font-black text-[10px] py-1.5 border-b border-neutral-800 text-black uppercase">
             <span className="flex-1 text-left">ITEM</span>
-            <span className="w-8 text-right">QTY</span>
-            <span className="w-16 text-right">PRICE</span>
+            <span className="w-10 text-right">QTY</span>
+            <span className="w-14 text-right">RATE</span>
             <span className="w-16 text-right">TOTAL</span>
           </div>
 
-          {/* Single Line Divider */}
-          <div className="text-black select-none tracking-tighter my-0.5 text-[11px]">
-            ----------------------------------------
-          </div>
-
           {/* Items Rows */}
-          <div className="space-y-1 py-1 text-[10px]">
+          <div className="space-y-1.5 py-2 text-[10.5px] border-b border-dashed border-neutral-400">
             {/* Petis */}
-            <div>
-              <div className="flex justify-between font-bold">
-                <span className="flex-1 text-left truncate pr-1">PETIS ({activeReceipt.petis * EGGS_PER_PETI} EGGS)</span>
-                <span className="w-8 text-right">{activeReceipt.petis}</span>
-                <span className="w-16 text-right">{Number(activeReceipt.ratePerPeti).toLocaleString()}</span>
-                <span className="w-16 text-right font-bold">{(activeReceipt.petis * activeReceipt.ratePerPeti).toLocaleString()}</span>
-              </div>
-              {activeReceipt.govtRatePerPeti && Number(activeReceipt.govtRatePerPeti) > Number(activeReceipt.ratePerPeti) && (
-                <div className="text-[9px] text-neutral-600">
-                  [Govt: {Number(activeReceipt.govtRatePerPeti).toLocaleString()} | Disc: -{Number(activeReceipt.govtRatePerPeti) - Number(activeReceipt.ratePerPeti)}/peti]
+            {Number(activeReceipt.petis) > 0 && (
+              <div>
+                <div className="flex justify-between font-bold text-black">
+                  <span className="flex-1 text-left truncate pr-1">PETIS ({activeReceipt.petis * EGGS_PER_PETI} EGGS)</span>
+                  <span className="w-10 text-right">{activeReceipt.petis}</span>
+                  <span className="w-14 text-right">{Number(activeReceipt.ratePerPeti).toLocaleString()}</span>
+                  <span className="w-16 text-right font-black">{(activeReceipt.petis * activeReceipt.ratePerPeti).toLocaleString()}</span>
                 </div>
-              )}
-            </div>
+                {activeReceipt.govtRatePerPeti && Number(activeReceipt.govtRatePerPeti) > Number(activeReceipt.ratePerPeti) && (
+                  <div className="text-[9px] text-neutral-600">
+                    Govt Rate: {Number(activeReceipt.govtRatePerPeti).toLocaleString()} | Disc: -{Number(activeReceipt.govtRatePerPeti) - Number(activeReceipt.ratePerPeti)}/peti
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Loose Eggs */}
             {activeReceipt.looseEggs > 0 && (
-              <div className="flex justify-between font-bold">
-                <span className="flex-1 text-left truncate pr-1">LOOSE EGGS</span>
-                <span className="w-8 text-right">{activeReceipt.looseEggs}</span>
-                <span className="w-16 text-right">{activeReceipt.ratePerEgg}</span>
-                <span className="w-16 text-right font-bold">
+              <div className="flex justify-between font-bold text-black">
+                <span className="flex-1 text-left truncate pr-1">LOOSE / TRAYS</span>
+                <span className="w-10 text-right">{activeReceipt.looseEggs}</span>
+                <span className="w-14 text-right">{activeReceipt.ratePerEgg}</span>
+                <span className="w-16 text-right font-black">
                   {Math.round(
                     activeReceipt.looseEggs * (activeReceipt.ratePerPeti / EGGS_PER_PETI)
                   ).toLocaleString()}
@@ -212,37 +210,30 @@ export default function ReceiptModal() {
 
             {/* Broken Eggs Deduction */}
             {brokenEggs > 0 && (
-              <div className="flex justify-between font-bold">
-                <span className="flex-1 text-left truncate pr-1">LESS TOOTE (DAMAGE)</span>
-                <span className="w-8 text-right">-{brokenEggs}</span>
-                <span className="w-16 text-right">-</span>
-                <span className="w-16 text-right font-bold">-{Number(activeReceipt.brokenDeduction || 0).toLocaleString()}</span>
+              <div className="flex justify-between font-bold text-red-700">
+                <span className="flex-1 text-left truncate pr-1">BROKEN (DAMAGE)</span>
+                <span className="w-10 text-right">-{brokenEggs}</span>
+                <span className="w-14 text-right">-</span>
+                <span className="w-16 text-right font-black">-{Number(activeReceipt.brokenDeduction || 0).toLocaleString()}</span>
               </div>
             )}
           </div>
 
-          {/* Single Line Divider */}
-          <div className="text-black select-none tracking-tighter my-0.5 text-[11px]">
-            ----------------------------------------
-          </div>
-
           {/* Egg Count Summary */}
-          <div className="flex justify-between text-[10px] py-0.5">
-            <span>Gross:{grossEggs.toLocaleString()}{brokenEggs > 0 ? ` Damaged:-${brokenEggs}` : ""}</span>
-            <span className="font-bold">Net:{netEggs.toLocaleString()} Eggs</span>
-          </div>
-
-          {/* Single Line Divider */}
-          <div className="text-black select-none tracking-tighter my-0.5 text-[11px]">
-            ----------------------------------------
+          <div className="flex justify-between text-[10px] py-1.5 border-b border-dashed border-neutral-400">
+            <span className="text-neutral-700">
+              Gross: <strong>{grossEggs.toLocaleString()}</strong>
+              {brokenEggs > 0 && <span className="text-red-700 font-bold"> | Broken: -{brokenEggs}</span>}
+            </span>
+            <span className="font-black text-black">Net: {netEggs.toLocaleString()} Eggs</span>
           </div>
 
           {/* Sub Totals */}
-          <div className="space-y-0.5 py-1 text-[11px]">
+          <div className="space-y-1 py-2 text-[11px] border-b-2 border-neutral-900">
             <div className="flex justify-between">
-              <span className="pl-12">Sub Total:</span>
-              <span className="font-bold">
-                {Number(
+              <span className="text-neutral-700 font-semibold">Today&apos;s Bill:</span>
+              <span className="font-bold text-black">
+                Rs. {Number(
                   activeReceipt.currentSaleAmount ||
                   (Number(activeReceipt.totalAmount) - (Number(activeReceipt.previousBalance) || 0))
                 ).toLocaleString()}
@@ -250,74 +241,59 @@ export default function ReceiptModal() {
             </div>
 
             {Number(activeReceipt.previousBalance) > 0 && (
-              <div className="flex justify-between">
-                <span className="pl-12">Previous Udhaar:</span>
-                <span className="font-bold">
-                  +{Number(activeReceipt.previousBalance).toLocaleString()}
-                </span>
+              <div className="flex justify-between text-red-700 font-bold">
+                <span>Previous Udhaar:</span>
+                <span>+ Rs. {Number(activeReceipt.previousBalance).toLocaleString()}</span>
               </div>
             )}
           </div>
 
-          {/* Double Line Divider */}
-          <div className="text-black select-none tracking-tighter font-bold my-1 text-[11px]">
-            ========================================
-          </div>
-
-          {/* Bill Total, Tendered (Cash Wasool), Balance */}
-          <div className="space-y-0.5 py-1 text-[11px]">
-            <div className="flex justify-between font-bold text-xs">
-              <span className="pl-12">Bill Total:</span>
+          {/* Bill Total, Cash Wasool, Balance */}
+          <div className="space-y-1 py-2 text-[11px] border-b-2 border-neutral-900">
+            <div className="flex justify-between font-black text-[13px] text-black">
+              <span>BILL TOTAL:</span>
               <span>
-                {Number(
+                Rs. {Number(
                   activeReceipt.grandTotal || activeReceipt.totalAmount
                 ).toLocaleString()}
               </span>
             </div>
 
-            <div className="flex justify-between font-bold">
-              <span className="pl-12">Cash Wasool:</span>
-              <span>{Number(activeReceipt.paidAmount).toLocaleString()}</span>
+            <div className="flex justify-between font-bold text-neutral-900">
+              <span>Cash Wasool:</span>
+              <span>Rs. {Number(activeReceipt.paidAmount).toLocaleString()}</span>
             </div>
 
-            <div className="flex justify-between font-bold text-xs">
-              <span className="pl-12">Balance:</span>
-              <span>{Number(activeReceipt.remainingBalance).toLocaleString()}</span>
+            <div
+              className={`flex justify-between font-black text-[13px] pt-0.5 ${
+                Number(activeReceipt.remainingBalance) > 0 ? "text-red-700" : "text-emerald-800"
+              }`}
+            >
+              <span>{Number(activeReceipt.remainingBalance) > 0 ? "BALANCE (UDHAAR):" : "BALANCE:"}</span>
+              <span>
+                Rs. {Number(activeReceipt.remainingBalance).toLocaleString()}
+                {Number(activeReceipt.remainingBalance) <= 0 ? " (PAID)" : ""}
+              </span>
             </div>
-          </div>
-
-          {/* Double Line Divider */}
-          <div className="text-black select-none tracking-tighter font-bold my-1 text-[11px]">
-            ========================================
           </div>
 
           {/* Included Udhaar Invoices (if any) */}
           {activeReceipt.previousOrdersUdhaar && activeReceipt.previousOrdersUdhaar.length > 0 && (
-            <>
-              <div className="py-1 text-[9px] space-y-0.5">
-                <span className="font-bold">Pending Invoices Included:</span>
-                {activeReceipt.previousOrdersUdhaar.map((p, idx) => (
-                  <div key={idx} className="flex justify-between">
-                    <span>#{p.invoiceNo} ({p.date}):</span>
-                    <span>Rs. {Number(p.remainingBalance).toLocaleString()}</span>
-                  </div>
-                ))}
-              </div>
-              <div className="text-black select-none tracking-tighter my-0.5 text-[11px]">
-                ----------------------------------------
-              </div>
-            </>
+            <div className="py-1.5 text-[9.5px] space-y-0.5 border-b border-dashed border-neutral-400">
+              <span className="font-bold text-neutral-800 block">Pending Invoices Included:</span>
+              {activeReceipt.previousOrdersUdhaar.map((p, idx) => (
+                <div key={idx} className="flex justify-between text-red-700 font-semibold">
+                  <span>#{p.invoiceNo} ({p.date}):</span>
+                  <span>Rs. {Number(p.remainingBalance).toLocaleString()}</span>
+                </div>
+              ))}
+            </div>
           )}
 
           {/* Centered Thank You */}
-          <div className="text-center py-1.5 space-y-0.5 text-[10px]">
-            <p className="font-bold tracking-widest">THANK YOU</p>
-            <p className="text-[9px]">Tijarat Me Barkat Ki Dua</p>
-          </div>
-
-          {/* Double Line Divider */}
-          <div className="text-black select-none tracking-tighter font-bold my-1 text-[11px]">
-            ========================================
+          <div className="text-center pt-2.5 pb-1 space-y-0.5 text-[10px]">
+            <p className="font-black tracking-widest text-black">THANK YOU</p>
+            <p className="text-[9px] text-neutral-600 font-semibold">Tijarat Me Barkat Ki Dua</p>
           </div>
         </div>
 

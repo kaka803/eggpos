@@ -14,6 +14,7 @@ import SettingsView from "@/components/admin/SettingsView";
 import StockModal from "@/components/admin/StockModal";
 import NewSalesmanModal from "@/components/admin/NewSalesmanModal";
 import ReceiptModal from "@/components/common/ReceiptModal";
+import RecoveryView from "@/components/common/RecoveryView";
 import { useApp } from "@/context/AppContext";
 import {
   Package,
@@ -30,12 +31,14 @@ import {
   User,
   Loader2,
   Settings,
-  RefreshCw
+  RefreshCw,
+  Wallet
 } from "lucide-react";
 
 export default function AdminPage() {
   const router = useRouter();
   const {
+    currentUser,
     salesmen,
     stockInwards,
     fetchStockInwards,
@@ -169,8 +172,9 @@ export default function AdminPage() {
   const adminTabs = [
     { id: "dashboard", label: "Dashboard", shortLabel: "Home", icon: Package },
     { id: "orders", label: "Orders Directory", shortLabel: "Orders", icon: ShoppingCart },
-    { id: "stock", label: "Stock Inward", shortLabel: "Stock", icon: Layers },
+    { id: "stock", label: "Inventory Management", shortLabel: "Inventory", icon: Layers },
     { id: "salesmen", label: "Salesmen Management", shortLabel: "Salesmen", icon: Users },
+    { id: "recovery", label: "Recovery (Udhaar)", shortLabel: "Recovery", icon: Wallet },
     { id: "reports", label: "Sales Reports & Khata", shortLabel: "Reports", icon: FileText },
     { id: "settings", label: "Settings", shortLabel: "Settings", icon: Settings }
   ];
@@ -229,7 +233,7 @@ export default function AdminPage() {
               className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#044E45] hover:bg-[#033c35] text-white text-xs sm:text-sm font-bold shadow-sm transition-all cursor-pointer"
             >
               <PlusCircle className="w-4 h-4" />
-              <span>+ Add Stock Inward</span>
+              <span>+ Add Inventory</span>
             </button>
             <button
               onClick={() => setShowSalesmanModal(true)}
@@ -500,7 +504,12 @@ export default function AdminPage() {
           />
         )}
 
-        {/* TAB 5: SALES REPORTS & KHATA */}
+        {/* TAB 5: RECOVERY (UDHAAR WASOOLI) */}
+        {activeTab === "recovery" && (
+          <RecoveryView mode="admin" currentUser={currentUser} />
+        )}
+
+        {/* TAB 6: SALES REPORTS & KHATA */}
         {activeTab === "reports" && (
           <ReportsView
             selectedSalesmanId={selectedReportSalesmanId}
@@ -555,7 +564,7 @@ export default function AdminPage() {
 
       {/* Mobile Bottom Navigation Dock (Fixed Blurry Glass Effect) */}
       <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/80 backdrop-blur-xl border-t border-slate-200/90 shadow-[0_-8px_30px_rgb(0,0,0,0.08)] px-1 py-1.5 pb-[max(env(safe-area-inset-bottom),0.6rem)]">
-        <div className="grid grid-cols-6 gap-0.5 items-center max-w-md mx-auto">
+        <div className="grid grid-cols-7 gap-0.5 items-center max-w-md mx-auto">
           {adminTabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;

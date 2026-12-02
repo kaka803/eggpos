@@ -208,10 +208,17 @@ export default function OrderDetailsModal({ order, isOpen, onClose, onEditOrder 
 
           {/* Egg Quantity & Breakage Breakdown */}
           <div className="bg-amber-50/60 p-4 rounded-2xl border border-amber-200/80 space-y-2">
-            <h4 className="text-xs font-bold text-amber-900 uppercase tracking-wider flex items-center gap-1.5">
-              <Package className="w-3.5 h-3.5 text-amber-600" />
-              Egg Quantity & Breakage Breakdown (1 Peti = {EGGS_PER_PETI} Eggs)
-            </h4>
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-xs font-bold text-amber-900 uppercase tracking-wider flex items-center gap-1.5">
+                <Package className="w-3.5 h-3.5 text-amber-600" />
+                Egg Quantity & Breakage Breakdown (1 Peti = {EGGS_PER_PETI} Eggs)
+              </h4>
+              {current.category && (
+                <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-teal-100 text-teal-900 border border-teal-300 shrink-0">
+                  Category: {current.category}
+                </span>
+              )}
+            </div>
 
             <div className="space-y-1.5 pt-1 border-t border-amber-200/60">
               <div className="flex justify-between text-slate-800">

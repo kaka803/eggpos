@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import { useApp } from "@/context/AppContext";
 import BrokenEggActionModal from "./BrokenEggActionModal";
 import NewExpenseModal from "./NewExpenseModal";
+import PasskeyConfirmModal from "@/components/common/PasskeyConfirmModal";
 import {
   PlusCircle,
   Edit3,
@@ -27,7 +28,10 @@ import {
   Receipt,
   FileText,
   Filter,
-  Plus
+  Plus,
+  X,
+  Wallet,
+  History
 } from "lucide-react";
 
 export default function StockInwardView({ onOpenAddStock, onEditStock }) {
@@ -46,6 +50,9 @@ export default function StockInwardView({ onOpenAddStock, onEditStock }) {
     fetchExpenses,
     addExpense,
     deleteExpense,
+    recordStockPayment,
+    fetchStockInwards,
+    fetchStats,
   } = useApp();
 
   // Sub-tabs: 'batches' | 'broken' | 'expenses'
@@ -63,6 +70,75 @@ export default function StockInwardView({ onOpenAddStock, onEditStock }) {
   const [actionModalType, setActionModalType] = useState("sale");
   const [isExpenseModalOpen, setIsExpenseModalOpen] = useState(false);
   const [isDeletingId, setIsDeletingId] = useState(null);
+
+  // Supplier Payment / Clear Baqaya Modal State
+  const [payingStock, setPayingStock] = useState(null);
+  const [payAmount, setPayAmount] = useState("");
+  const [payNote, setPayNote] = useState("");
+  const [isPayingSubmitting, setIsPayingSubmitting] = useState(false);
+
+  // Delete Inventory Batch Passkey Modal State
+  const [stockToDelete, setStockToDelete] = useState(null);
+
+  const confirmDeleteStockWithPasskey = async (passkey) => {
+    if (!stockToDelete) return;
+    const res = await fetch("/api/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        entityType: "stock",
+        ids: [stockToDelete._id || stockToDelete.id],
+        passkey,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      throw new Error(data.error || "Failed to delete inventory batch");
+    }
+    if (fetchStockInwards) await fetchStockInwards();
+    if (fetchStats) fetchStats();
+  };
+
+  const totalSupplierBaqaya = useMemo(() => {
+    return (stockInwards || []).reduce((sum, s) => sum + (Number(s.remainingBalance) || 0), 0);
+  }, [stockInwards]);
+
+  const handleOpenPayModal = (stock) => {
+    setPayingStock(stock);
+    setPayAmount(String(stock.remainingBalance || 0));
+    setPayNote("");
+  };
+
+  const handleRecordSupplierPayment = async (e) => {
+    e.preventDefault();
+    if (!payingStock) return;
+    const amount = Number(payAmount) || 0;
+    if (amount <= 0) {
+      alert("Please enter a valid payment amount greater than 0.");
+      return;
+    }
+    setIsPayingSubmitting(true);
+    try {
+      const updated = await recordStockPayment({
+        id: payingStock.id,
+        _id: payingStock._id,
+        amount,
+        note: payNote.trim() || "Supplier balance payment",
+      });
+      if (updated) {
+        setPayingStock(updated);
+        setPayAmount(updated.remainingBalance > 0 ? String(updated.remainingBalance) : "");
+        setPayNote("");
+        if (updated.remainingBalance <= 0) {
+          setPayingStock(null);
+        }
+      }
+    } catch (err) {
+      alert("Error recording payment: " + err.message);
+    } finally {
+      setIsPayingSubmitting(false);
+    }
+  };
 
   // Fetch broken eggs & expenses on mount
   useEffect(() => {
@@ -180,7 +256,7 @@ export default function StockInwardView({ onOpenAddStock, onEditStock }) {
         <div>
           <div className="flex items-center gap-3">
             <h2 className="text-xl font-extrabold text-slate-900">
-              Warehouse Operations & Inward Management
+              Inventory Management
             </h2>
             {(isStockLoading || isBrokenEggsLoading || isExpensesLoading) && (
               <span className="flex items-center gap-1.5 text-xs font-semibold text-teal-800 bg-teal-50 px-2.5 py-0.5 rounded-full">
@@ -190,7 +266,7 @@ export default function StockInwardView({ onOpenAddStock, onEditStock }) {
             )}
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
-            Manage farm inward deliveries, broken egg inventory pool, and operational expenses for accurate Net Profit calculation.
+            Manage egg inventory batches, supplier payments & baqaya, broken eggs, and warehouse expenses.
           </p>
         </div>
 
@@ -202,7 +278,7 @@ export default function StockInwardView({ onOpenAddStock, onEditStock }) {
               className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#044E45] text-white text-xs sm:text-sm font-bold shadow-xs hover:bg-[#033c35] transition-all cursor-pointer"
             >
               <PlusCircle className="w-4 h-4" />
-              <span>+ Add Stock Inward</span>
+              <span>+ Add Inventory</span>
             </button>
           )}
 
@@ -240,7 +316,7 @@ export default function StockInwardView({ onOpenAddStock, onEditStock }) {
       {/* Clean, Organized Segmented Tab Bar */}
       <div className="flex border-b border-slate-200">
         <nav className="flex space-x-2 sm:space-x-4 overflow-x-auto" aria-label="Tabs">
-          {/* Tab 1: Farm Stock Inwards */}
+          {/* Tab 1: Inventory Batches */}
           <button
             onClick={() => setSubTab("batches")}
             className={`flex items-center gap-2 py-3 px-3 sm:px-4 text-xs font-black border-b-2 transition-all cursor-pointer whitespace-nowrap ${
@@ -250,7 +326,7 @@ export default function StockInwardView({ onOpenAddStock, onEditStock }) {
             }`}
           >
             <Package className="w-4 h-4 text-teal-700" />
-            <span>Farm Stock Inwards</span>
+            <span>Inventory Batches</span>
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
               {stockInwards.length}
             </span>
@@ -307,14 +383,22 @@ export default function StockInwardView({ onOpenAddStock, onEditStock }) {
           ========================================================================= */}
       {subTab === "batches" && (
         <div className="space-y-4 animate-in fade-in duration-150">
-          <div className="flex items-center justify-between text-xs text-slate-500">
-            <span>Incoming egg petis from poultry farms with breakage deductions and editable records</span>
-            {totalBrokenEggsPurchase > 0 && (
-              <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200 flex items-center gap-1">
-                <AlertTriangle className="w-3 h-3" />
-                <span>{totalBrokenEggsPurchase} Total Broken Eggs Deducted at Inward</span>
-              </span>
-            )}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+            <span>Incoming egg batches with category, breakage deductions, and supplier payment tracking</span>
+            <div className="flex flex-wrap items-center gap-2">
+              {totalSupplierBaqaya > 0 && (
+                <span className="text-xs font-black px-3 py-1 rounded-full bg-red-50 text-red-700 border border-red-200 flex items-center gap-1.5">
+                  <Wallet className="w-3.5 h-3.5" />
+                  <span>Supplier Baqaya (Udhaar): Rs. {totalSupplierBaqaya.toLocaleString()}</span>
+                </span>
+              )}
+              {totalBrokenEggsPurchase > 0 && (
+                <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 flex items-center gap-1">
+                  <AlertTriangle className="w-3 h-3" />
+                  <span>{totalBrokenEggsPurchase} Broken Deducted</span>
+                </span>
+              )}
+            </div>
           </div>
 
           <div className="overflow-x-auto rounded-2xl border border-slate-200">
@@ -323,33 +407,32 @@ export default function StockInwardView({ onOpenAddStock, onEditStock }) {
                 <tr className="border-b border-slate-200 text-slate-500 font-bold uppercase text-[11px] bg-slate-50/80 tracking-wider">
                   <th className="py-3.5 px-4">Batch ID</th>
                   <th className="py-3.5 px-4">Supplier / Farm</th>
-                  <th className="py-3.5 px-4">Petis (Boxes)</th>
-                  <th className="py-3.5 px-4">Toote Anday (Broken)</th>
-                  <th className="py-3.5 px-4">Net Usable Eggs</th>
+                  <th className="py-3.5 px-4">Category & Qty</th>
+                  <th className="py-3.5 px-4">Broken</th>
                   <th className="py-3.5 px-4">Rate / Peti</th>
-                  <th className="py-3.5 px-4">Net Total Cost</th>
-                  <th className="py-3.5 px-4">Vehicle #</th>
+                  <th className="py-3.5 px-4">Total & Paid</th>
+                  <th className="py-3.5 px-4">Baqaya (Udhaar)</th>
                   <th className="py-3.5 px-4 text-center">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {isStockLoading && stockInwards.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="py-12 text-center text-slate-400">
+                    <td colSpan={8} className="py-12 text-center text-slate-400">
                       <div className="flex flex-col items-center justify-center gap-2">
                         <Loader2 className="w-7 h-7 animate-spin text-teal-700" />
-                        <p className="font-semibold text-sm text-slate-700">Loading stock purchases from database...</p>
+                        <p className="font-semibold text-sm text-slate-700">Loading inventory from database...</p>
                       </div>
                     </td>
                   </tr>
                 ) : stockInwards.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="py-12 text-center text-slate-400">
+                    <td colSpan={8} className="py-12 text-center text-slate-400">
                       <div className="flex flex-col items-center justify-center gap-2">
                         <Package className="w-8 h-8 text-slate-300" />
-                        <p className="font-semibold text-sm text-slate-600">No stock purchases recorded yet</p>
+                        <p className="font-semibold text-sm text-slate-600">No inventory batches recorded yet</p>
                         <p className="text-xs text-slate-400 max-w-sm">
-                          Click the "+ Add Stock Inward" button above to record your first farm delivery batch.
+                          Click the "+ Add Inventory" button above to record your first farm delivery batch.
                         </p>
                       </div>
                     </td>
@@ -359,30 +442,43 @@ export default function StockInwardView({ onOpenAddStock, onEditStock }) {
                     const grossEggs = stock.grossEggs || Number(stock.petis) * (EGGS_PER_PETI || 360);
                     const broken = Number(stock.brokenEggs) || 0;
                     const netEggs = stock.netEggs || grossEggs - broken;
+                    const totalCost = Number(stock.totalCost) || 0;
+                    const paidAmount = stock.paidAmount !== undefined ? Number(stock.paidAmount) : totalCost;
+                    const remaining = stock.remainingBalance !== undefined ? Number(stock.remainingBalance) : Math.max(0, totalCost - paidAmount);
+                    const categoryLabel = stock.category || stock.grade || "Flore";
 
                     return (
                       <tr key={stock.id} className="hover:bg-amber-50/30 transition-colors group">
-                        <td className="py-3.5 px-4 font-mono font-bold text-amber-700">
-                          {stock.id}
+                        <td className="py-3.5 px-4">
+                          <span className="font-mono font-bold text-amber-700 block">{stock.id}</span>
+                          <span className="text-[10px] text-slate-400">{stock.date}</span>
                         </td>
                         <td className="py-3.5 px-4">
                           <span className="font-bold text-slate-900 block">{stock.supplier}</span>
                           <span className="text-[11px] text-slate-500">{stock.phone}</span>
                         </td>
-                        <td className="py-3.5 px-4 font-extrabold text-slate-900">
-                          {stock.petis} Petis
-                          <span className="text-[10px] text-slate-400 block font-normal">
-                            ({grossEggs.toLocaleString()} gross)
+                        <td className="py-3.5 px-4">
+                          <span className="inline-block text-[10px] font-black px-2 py-0.5 rounded-md bg-teal-50 text-teal-800 border border-teal-200 mb-1">
+                            {categoryLabel}
                           </span>
+                          <div className="font-extrabold text-slate-900">
+                            {stock.petis > 0 ? `${stock.petis} Petis` : ""}
+                            {stock.petis > 0 && stock.trays > 0 ? " + " : ""}
+                            {stock.trays > 0 ? `${stock.trays} Trays` : ""}
+                            {!stock.petis && !stock.trays ? "0 Petis" : ""}{" "}
+                            <span className="text-[11px] font-semibold text-slate-500">
+                              ({Number(netEggs).toLocaleString()} eggs)
+                            </span>
+                          </div>
                         </td>
 
                         {/* TOOTE ANDAY (BROKEN EGGS) */}
                         <td className="py-3.5 px-4">
                           {broken > 0 ? (
                             <div>
-                              <span className="text-red-600 font-black flex items-center gap-1">
+                              <span className="text-red-600 font-black flex items-center gap-1 text-xs">
                                 <AlertTriangle className="w-3 h-3 text-red-500" />
-                                <span>{broken} Eggs Broken</span>
+                                <span>{broken} Eggs</span>
                               </span>
                               {stock.brokenDeduction > 0 && (
                                 <span className="text-[10px] text-red-500 font-medium block">
@@ -392,41 +488,80 @@ export default function StockInwardView({ onOpenAddStock, onEditStock }) {
                             </div>
                           ) : (
                             <span className="text-[11px] text-emerald-700 font-semibold bg-emerald-50 px-2 py-0.5 rounded">
-                              0 Damaged
+                              0
                             </span>
                           )}
-                        </td>
-
-                        {/* NET USABLE EGGS */}
-                        <td className="py-3.5 px-4">
-                          <span className="font-extrabold text-teal-800 block">
-                            {Number(netEggs).toLocaleString()} Eggs
-                          </span>
-                          <span className="text-[10px] text-slate-400 block">{stock.grade}</span>
                         </td>
 
                         <td className="py-3.5 px-4 font-medium text-slate-700">
                           Rs. {Number(stock.ratePerPeti).toLocaleString()}
                         </td>
 
-                        <td className="py-3.5 px-4 font-black text-slate-900">
-                          Rs. {Number(stock.totalCost).toLocaleString()}
+                        <td className="py-3.5 px-4">
+                          <span className="font-black text-slate-900 block">
+                            Rs. {totalCost.toLocaleString()}
+                          </span>
+                          <span className="text-[11px] text-emerald-700 font-semibold">
+                            Paid: Rs. {paidAmount.toLocaleString()}
+                          </span>
                         </td>
 
-                        <td className="py-3.5 px-4 font-mono text-xs text-slate-600">
-                          {stock.vehicleNo}
+                        <td className="py-3.5 px-4">
+                          {remaining > 0 ? (
+                            <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-red-50 text-red-700 border border-red-200 font-black text-xs">
+                              Rs. {remaining.toLocaleString()}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold text-[11px]">
+                              <CheckCircle2 className="w-3 h-3" />
+                              Clear
+                            </span>
+                          )}
                         </td>
 
-                        {/* EDIT ACTION BUTTON */}
+                        {/* ACTIONS */}
                         <td className="py-3.5 px-4 text-center">
-                          <button
-                            onClick={() => onEditStock && onEditStock(stock)}
-                            className="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-bold text-xs flex items-center justify-center gap-1.5 mx-auto transition-colors shadow-xs cursor-pointer"
-                            title="Edit this purchase record"
-                          >
-                            <Edit3 className="w-3.5 h-3.5 text-amber-700" />
-                            <span>Edit</span>
-                          </button>
+                          <div className="flex items-center justify-center gap-1.5">
+                            {remaining > 0 ? (
+                              <button
+                                onClick={() => handleOpenPayModal(stock)}
+                                className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1 transition-colors shadow-xs cursor-pointer"
+                                title="Pay / Clear Supplier Baqaya"
+                              >
+                                <Wallet className="w-3.5 h-3.5" />
+                                <span>Pay</span>
+                              </button>
+                            ) : (
+                              stock.paymentHistory &&
+                              stock.paymentHistory.length > 0 && (
+                                <button
+                                  onClick={() => handleOpenPayModal(stock)}
+                                  className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs flex items-center gap-1 transition-colors cursor-pointer"
+                                  title="View Payment History"
+                                >
+                                  <History className="w-3.5 h-3.5" />
+                                  <span>History</span>
+                                </button>
+                              )
+                            )}
+
+                            <button
+                              onClick={() => onEditStock && onEditStock(stock)}
+                              className="px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-bold text-xs flex items-center gap-1 transition-colors shadow-xs cursor-pointer"
+                              title="Edit this inventory record"
+                            >
+                              <Edit3 className="w-3.5 h-3.5 text-amber-700" />
+                              <span>Edit</span>
+                            </button>
+
+                            <button
+                              onClick={() => setStockToDelete(stock)}
+                              className="p-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 transition-colors cursor-pointer"
+                              title="Delete this inventory batch (Passkey required)"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -987,6 +1122,139 @@ export default function StockInwardView({ onOpenAddStock, onEditStock }) {
         isOpen={isExpenseModalOpen}
         onClose={() => setIsExpenseModalOpen(false)}
         onSubmit={handleExpenseSubmit}
+      />
+
+      {/* Supplier Payment / Clear Baqaya Modal */}
+      {payingStock && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden border border-slate-200 my-auto">
+            <div className="bg-[#044E45] text-white p-5 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center font-bold">
+                  <Wallet className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-base">
+                    Supplier Payment ({payingStock.id})
+                  </h3>
+                  <p className="text-xs text-teal-200">{payingStock.supplier}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPayingStock(null)}
+                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 text-xs">
+              {/* Summary Numbers */}
+              <div className="grid grid-cols-3 gap-2">
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-center">
+                  <span className="text-[10px] text-slate-500 block font-semibold">Total Bill</span>
+                  <strong className="text-sm font-black text-slate-900">
+                    Rs. {Number(payingStock.totalCost || 0).toLocaleString()}
+                  </strong>
+                </div>
+                <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-center">
+                  <span className="text-[10px] text-emerald-700 block font-semibold">Paid</span>
+                  <strong className="text-sm font-black text-emerald-800">
+                    Rs. {Number(payingStock.paidAmount || 0).toLocaleString()}
+                  </strong>
+                </div>
+                <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-center">
+                  <span className="text-[10px] text-red-700 block font-semibold">Baqaya</span>
+                  <strong className="text-sm font-black text-red-700">
+                    Rs. {Number(payingStock.remainingBalance || 0).toLocaleString()}
+                  </strong>
+                </div>
+              </div>
+
+              {/* Payment Form (only if remainingBalance > 0) */}
+              {Number(payingStock.remainingBalance || 0) > 0 && (
+                <form onSubmit={handleRecordSupplierPayment} className="space-y-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+                  <div className="flex items-center justify-between">
+                    <label className="font-bold text-slate-800">Pay Amount (Rs) *</label>
+                    <button
+                      type="button"
+                      onClick={() => setPayAmount(String(payingStock.remainingBalance))}
+                      className="text-[11px] font-bold text-emerald-700 hover:underline cursor-pointer"
+                    >
+                      Clear Full Baqaya (Rs. {Number(payingStock.remainingBalance).toLocaleString()})
+                    </button>
+                  </div>
+                  <input
+                    type="number"
+                    required
+                    min="1"
+                    max={payingStock.remainingBalance}
+                    value={payAmount}
+                    onChange={(e) => setPayAmount(e.target.value)}
+                    className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-black text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  />
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1">Note / Reference (Optional)</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Cash paid to supplier, Bank transfer"
+                      value={payNote}
+                      onChange={(e) => setPayNote(e.target.value)}
+                      className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-teal-700"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={isPayingSubmitting}
+                    className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
+                  >
+                    {isPayingSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+                    <span>Save Supplier Payment</span>
+                  </button>
+                </form>
+              )}
+
+              {/* Payment History */}
+              <div className="space-y-2">
+                <h4 className="font-extrabold text-slate-800 flex items-center gap-1.5">
+                  <History className="w-3.5 h-3.5 text-slate-500" />
+                  <span>Payment History ({(payingStock.paymentHistory || []).length})</span>
+                </h4>
+                {!payingStock.paymentHistory || payingStock.paymentHistory.length === 0 ? (
+                  <p className="text-slate-400 text-center py-3 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+                    No payments recorded yet.
+                  </p>
+                ) : (
+                  <div className="max-h-44 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-xl">
+                    {payingStock.paymentHistory.map((p, idx) => (
+                      <div key={idx} className="p-2.5 bg-white flex items-center justify-between gap-2">
+                        <div>
+                          <span className="font-bold text-slate-800 block">{p.note || "Payment"}</span>
+                          <span className="text-[10px] text-slate-400">
+                            {p.date} {p.time ? `• ${p.time}` : ""}
+                          </span>
+                        </div>
+                        <span className="font-black text-emerald-700">
+                          + Rs. {Number(p.amount || 0).toLocaleString()}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Passkey Confirmation Modal for Deleting Inventory Batch */}
+      <PasskeyConfirmModal
+        isOpen={!!stockToDelete}
+        onClose={() => setStockToDelete(null)}
+        onConfirm={confirmDeleteStockWithPasskey}
+        title={`Delete Inventory Batch ${stockToDelete?.id || ""}?`}
+        description={`Are you sure you want to permanently delete ${stockToDelete?.supplier || "this"} batch (${stockToDelete?.petis || 0} Petis)?`}
       />
     </div>
   );

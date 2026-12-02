@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useApp } from "@/context/AppContext";
+import PasskeyConfirmModal from "@/components/common/PasskeyConfirmModal";
 import {
   Search,
   Receipt,
@@ -16,11 +17,13 @@ import {
   Filter,
   RefreshCw,
   Loader2,
-  Edit3
+  Edit3,
+  Trash2
 } from "lucide-react";
 
 export default function OrdersGrid({ onSelectOrder, onEditOrder }) {
-  const { salesmen, openReceipt, EGGS_PER_PETI, currentUser } = useApp();
+  const { salesmen, openReceipt, EGGS_PER_PETI, currentUser, fetchStats, fetchCustomers } = useApp();
+  const [orderToDelete, setOrderToDelete] = useState(null);
 
   // View mode: 'list' (default) or 'grid'
   const [viewMode, setViewMode] = useState("list");
@@ -417,14 +420,23 @@ export default function OrdersGrid({ onSelectOrder, onEditOrder }) {
                             <span>Details</span>
                           </button>
                           {currentUser?.role === "admin" && (
-                            <button
-                              onClick={() => onEditOrder && onEditOrder(order)}
-                              className="px-2.5 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 font-bold text-xs flex items-center gap-1 border border-teal-200 transition-colors cursor-pointer"
-                              title="Admin: Edit Sale Order"
-                            >
-                              <Edit3 className="w-3.5 h-3.5 text-teal-700" />
-                              <span>Edit</span>
-                            </button>
+                            <>
+                              <button
+                                onClick={() => onEditOrder && onEditOrder(order)}
+                                className="px-2.5 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 font-bold text-xs flex items-center gap-1 border border-teal-200 transition-colors cursor-pointer"
+                                title="Admin: Edit Sale Order"
+                              >
+                                <Edit3 className="w-3.5 h-3.5 text-teal-700" />
+                                <span>Edit</span>
+                              </button>
+                              <button
+                                onClick={() => setOrderToDelete(order)}
+                                className="p-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 transition-colors cursor-pointer"
+                                title="Admin: Delete Order (Passkey required)"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
                           )}
                           <button
                             onClick={() => openReceipt(order)}
@@ -515,14 +527,23 @@ export default function OrdersGrid({ onSelectOrder, onEditOrder }) {
                         Details
                       </button>
                       {currentUser?.role === "admin" && (
-                        <button
-                          onClick={() => onEditOrder && onEditOrder(order)}
-                          className="px-2.5 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 font-bold text-xs border border-teal-200 flex items-center gap-1 cursor-pointer"
-                          title="Admin: Edit Sale"
-                        >
-                          <Edit3 className="w-3.5 h-3.5 text-teal-700" />
-                          <span>Edit</span>
-                        </button>
+                        <>
+                          <button
+                            onClick={() => onEditOrder && onEditOrder(order)}
+                            className="px-2.5 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 font-bold text-xs border border-teal-200 flex items-center gap-1 cursor-pointer"
+                            title="Admin: Edit Sale"
+                          >
+                            <Edit3 className="w-3.5 h-3.5 text-teal-700" />
+                            <span>Edit</span>
+                          </button>
+                          <button
+                            onClick={() => setOrderToDelete(order)}
+                            className="p-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 cursor-pointer"
+                            title="Admin: Delete Sale (Passkey required)"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </>
                       )}
                       <button
                         onClick={() => openReceipt(order)}
@@ -538,6 +559,38 @@ export default function OrdersGrid({ onSelectOrder, onEditOrder }) {
           </div>
         )
       )}
+
+      {/* Passkey Confirmation Modal for Deleting Order */}
+      <PasskeyConfirmModal
+        isOpen={!!orderToDelete}
+        onClose={() => setOrderToDelete(null)}
+        onConfirm={async (passkey) => {
+          const res = await fetch("/api/delete", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              entityType: "orders",
+              ids: [orderToDelete._id || orderToDelete.id],
+              passkey,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok || !data.success) {
+            throw new Error(data.error || "Failed to delete order");
+          }
+          setOrders((prev) =>
+            prev.filter(
+              (o) =>
+                (o._id || o.id) !== (orderToDelete._id || orderToDelete.id)
+            )
+          );
+          if (fetchStats) fetchStats();
+          if (fetchCustomers) fetchCustomers();
+        }}
+        title={`Delete Order #${orderToDelete?.invoiceNo || orderToDelete?.id || ""}?`}
+        description={`Are you sure you want to permanently delete this order for ${orderToDelete?.shopName || ""}?`}
+        cascadeWarning="Connected Records: Any settlement or recovery links referencing this invoice will also be cleaned up."
+      />
     </div>
   );
 }

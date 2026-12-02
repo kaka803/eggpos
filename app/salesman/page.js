@@ -8,6 +8,7 @@ import SalesmanHistory from "@/components/salesman/SalesmanHistory";
 import TodayDeliveries from "@/components/salesman/TodayDeliveries";
 import SalesmanCustomersView from "@/components/salesman/SalesmanCustomersView";
 import ReceiptModal from "@/components/common/ReceiptModal";
+import RecoveryView from "@/components/common/RecoveryView";
 import { useApp } from "@/context/AppContext";
 import {
   MapPin,
@@ -22,7 +23,8 @@ import {
   LogOut,
   Loader2,
   Store,
-  Users
+  Users,
+  Wallet
 } from "lucide-react";
 
 export default function SalesmanPage() {
@@ -223,7 +225,14 @@ export default function SalesmanPage() {
               </div>
             )}
 
-            {/* TAB 3: MY SALES HISTORY */}
+            {/* TAB 3: UDHAAR RECOVERY */}
+            {activeTab === "recovery" && (
+              <div>
+                <RecoveryView mode="salesman" currentUser={activeSalesman} />
+              </div>
+            )}
+
+            {/* TAB 4: MY SALES HISTORY */}
             {activeTab === "history" && (
               <div>
                 <SalesmanHistory activeSalesman={activeSalesman} />
@@ -293,12 +302,13 @@ export default function SalesmanPage() {
 
           {/* Mobile Bottom Navigation Dock (Fixed Blurry Glass Effect) */}
           <nav className="sticky bottom-0 left-0 right-0 z-30 bg-white/85 backdrop-blur-xl border-t border-slate-200/90 shadow-[0_-8px_30px_rgb(0,0,0,0.08)] px-2.5 py-2 pb-[max(env(safe-area-inset-bottom),0.6rem)] mt-auto">
-            <div className="grid grid-cols-4 gap-1 items-center max-w-sm mx-auto">
+            <div className="grid grid-cols-5 gap-1 items-center max-w-sm mx-auto">
               {[
                 { id: "billing", label: "New Sale", icon: ShoppingBag },
                 { id: "customers", label: "Customers", icon: Store, count: customers?.length || 0 },
+                { id: "recovery", label: "Recovery", icon: Wallet },
                 { id: "history", label: "History", icon: History, count: myOrders.length },
-                { id: "stats", label: "Route Stats", icon: TrendingUp }
+                { id: "stats", label: "Stats", icon: TrendingUp }
               ].map((tab) => {
                 const Icon = tab.icon;
                 const isActive = activeTab === tab.id;

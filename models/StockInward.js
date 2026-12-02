@@ -18,8 +18,13 @@ const StockInwardSchema = new mongoose.Schema(
     },
     petis: {
       type: Number,
-      required: true,
-      min: 1,
+      default: 0,
+      min: 0,
+    },
+    trays: {
+      type: Number,
+      default: 0,
+      min: 0,
     },
     grossEggs: {
       type: Number,
@@ -46,10 +51,38 @@ const StockInwardSchema = new mongoose.Schema(
       type: Number,
       required: true,
     },
+    paidAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    remainingBalance: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    paymentStatus: {
+      type: String,
+      enum: ["Paid", "Partial", "Unpaid"],
+      default: "Paid",
+    },
+    paymentHistory: [
+      {
+        amount: { type: Number, required: true },
+        date: { type: String, required: true },
+        time: { type: String, default: "" },
+        note: { type: String, default: "" },
+      },
+    ],
     vehicleNo: {
       type: String,
       trim: true,
       default: "Commercial",
+    },
+    category: {
+      type: String,
+      trim: true,
+      default: "Flore",
     },
     grade: {
       type: String,

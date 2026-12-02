@@ -2,6 +2,13 @@ import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
 
+const DEFAULT_EGG_CATEGORIES = [
+  { name: "Flore", pricePerPeti: 6000 },
+  { name: "Grade-A White (Large)", pricePerPeti: 7100 },
+  { name: "Grade-A White (Medium)", pricePerPeti: 6800 },
+  { name: "Golden Desi Eggs", pricePerPeti: 8500 },
+];
+
 // GET: Fetch current admin profile / godam config
 export async function GET(req) {
   try {
@@ -13,6 +20,15 @@ export async function GET(req) {
     if (!admin) {
       return NextResponse.json({ success: true, settings: null });
     }
+    const eggCategories =
+      Array.isArray(admin.eggCategories) && admin.eggCategories.length > 0
+        ? admin.eggCategories.map((c) => ({
+            id: c._id ? c._id.toString() : undefined,
+            name: c.name,
+            pricePerPeti: Number(c.pricePerPeti) || 0,
+          }))
+        : DEFAULT_EGG_CATEGORIES;
+
     return NextResponse.json({
       success: true,
       settings: {
@@ -28,6 +44,8 @@ export async function GET(req) {
         godamPhone: admin.godamPhone || "",
         godamCity: admin.godamCity || "",
         eggsPetiSize: admin.eggsPetiSize || 360,
+        eggCategories,
+        hasDeletePasskey: Boolean(admin.deletePasskey),
       },
     });
   } catch (err) {
@@ -36,7 +54,7 @@ export async function GET(req) {
   }
 }
 
-// PUT: Update admin profile + optional password change + godam details
+// PUT: Update admin profile + optional password change + godam details + egg categories
 export async function PUT(req) {
   try {
     const body = await req.json();
@@ -50,6 +68,9 @@ export async function PUT(req) {
       godamPhone,
       godamCity,
       eggsPetiSize,
+      eggCategories,
+      currentDeletePasskey,
+      newDeletePasskey,
     } = body;
 
     const conn = await connectDB();
@@ -95,8 +116,42 @@ export async function PUT(req) {
     if (godamPhone !== undefined) admin.godamPhone = godamPhone.trim();
     if (godamCity !== undefined) admin.godamCity = godamCity.trim();
     if (eggsPetiSize !== undefined) admin.eggsPetiSize = Number(eggsPetiSize) || 360;
+    if (Array.isArray(eggCategories)) {
+      admin.eggCategories = eggCategories
+        .filter((c) => c && String(c.name || "").trim() !== "")
+        .map((c) => ({
+          name: String(c.name).trim(),
+          pricePerPeti: Math.max(0, Number(c.pricePerPeti) || 0),
+        }));
+    }
+
+    if (newDeletePasskey !== undefined) {
+      const existingPasskey = admin.deletePasskey || "1234";
+      if (!currentDeletePasskey || currentDeletePasskey !== existingPasskey) {
+        return NextResponse.json(
+          { success: false, error: "Current delete passkey is incorrect" },
+          { status: 401 }
+        );
+      }
+      if (String(newDeletePasskey).trim().length < 4) {
+        return NextResponse.json(
+          { success: false, error: "New delete passkey must be at least 4 characters" },
+          { status: 400 }
+        );
+      }
+      admin.deletePasskey = String(newDeletePasskey).trim();
+    }
 
     await admin.save();
+
+    const savedCategories =
+      Array.isArray(admin.eggCategories) && admin.eggCategories.length > 0
+        ? admin.eggCategories.map((c) => ({
+            id: c._id ? c._id.toString() : undefined,
+            name: c.name,
+            pricePerPeti: Number(c.pricePerPeti) || 0,
+          }))
+        : DEFAULT_EGG_CATEGORIES;
 
     return NextResponse.json({
       success: true,
@@ -111,6 +166,7 @@ export async function PUT(req) {
         godamPhone: admin.godamPhone || "",
         godamCity: admin.godamCity || "",
         eggsPetiSize: admin.eggsPetiSize || 360,
+        eggCategories: savedCategories,
       },
     });
   } catch (err) {

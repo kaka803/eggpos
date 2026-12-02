@@ -4,6 +4,7 @@ import React, { useState, useMemo } from "react";
 import { useApp } from "@/context/AppContext";
 import NewCustomerModal from "./NewCustomerModal";
 import CustomerLedgerModal from "./CustomerLedgerModal";
+import PasskeyConfirmModal from "@/components/common/PasskeyConfirmModal";
 import {
   UserPlus,
   Phone,
@@ -32,9 +33,12 @@ export default function SalesmenView({ onOpenAddSalesman, onSelectReport }) {
     isSalesmenLoading,
     customers,
     isCustomersLoading,
-    deleteCustomer,
     fetchCustomers,
+    fetchOrders,
+    fetchStats,
   } = useApp();
+
+  const [customerToDelete, setCustomerToDelete] = useState(null);
 
   // Sub-tab: 'salesmen' | 'customers'
   const [subTab, setSubTab] = useState("salesmen");
@@ -91,21 +95,31 @@ export default function SalesmenView({ onOpenAddSalesman, onSelectReport }) {
     setIsCustomerModalOpen(true);
   };
 
-  const handleDeleteCustomer = async (cust) => {
-    if (
-      !confirm(
-        `Are you sure you want to remove customer "${cust.shopName}" (${cust.phone})?`
-      )
-    ) {
-      return;
-    }
+  const handleDeleteCustomer = (cust) => {
+    setCustomerToDelete(cust);
+  };
 
-    setIsDeletingId(cust.id || cust._id);
+  const confirmDeleteCustomerWithPasskey = async (passkey) => {
+    if (!customerToDelete) return;
+    const targetId = customerToDelete.id || customerToDelete._id;
+    setIsDeletingId(targetId);
     try {
-      await deleteCustomer(cust.id || cust._id);
+      const res = await fetch("/api/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          entityType: "customers",
+          ids: [targetId],
+          passkey,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Failed to delete customer");
+      }
       await fetchCustomers();
-    } catch (e) {
-      alert("Error deleting customer: " + e.message);
+      if (fetchOrders) fetchOrders({ dateFilter: "all" });
+      if (fetchStats) fetchStats();
     } finally {
       setIsDeletingId(null);
     }
@@ -609,6 +623,16 @@ export default function SalesmenView({ onOpenAddSalesman, onSelectReport }) {
           setSelectedLedgerCustomer(null);
         }}
         customer={selectedLedgerCustomer}
+      />
+
+      {/* Passkey Confirmation Modal for Customer Delete */}
+      <PasskeyConfirmModal
+        isOpen={!!customerToDelete}
+        onClose={() => setCustomerToDelete(null)}
+        onConfirm={confirmDeleteCustomerWithPasskey}
+        title={`Delete Customer "${customerToDelete?.shopName || ""}"?`}
+        description={`Are you sure you want to delete ${customerToDelete?.shopName || "this customer"} (${customerToDelete?.phone || ""})?`}
+        cascadeWarning="Connected Records: All Orders/Bills and Recovery records linked to this customer will also be permanently deleted."
       />
     </div>
   );

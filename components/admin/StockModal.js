@@ -5,61 +5,105 @@ import { useApp } from "@/context/AppContext";
 import { X, PlusCircle, Edit3, AlertTriangle, CheckCircle2 } from "lucide-react";
 
 export default function StockModal({ isOpen, onClose, editRecord }) {
-  const { addStockInward, updateStockInward, stockInwards, EGGS_PER_PETI } = useApp();
+  const { addStockInward, updateStockInward, stockInwards, EGGS_PER_PETI, settings } = useApp();
 
   const isEditing = !!editRecord;
+  const categories =
+    Array.isArray(settings?.eggCategories) && settings.eggCategories.length > 0
+      ? settings.eggCategories
+      : [
+          { name: "Flore", pricePerPeti: 6000 },
+          { name: "Grade-A White (Large)", pricePerPeti: 7100 },
+          { name: "Grade-A White (Medium)", pricePerPeti: 6800 },
+          { name: "Golden Desi Eggs", pricePerPeti: 8500 },
+        ];
 
+  const [paymentMode, setPaymentMode] = useState("full"); // 'full' | 'custom' | 'unpaid'
   const [form, setForm] = useState({
     supplier: "",
     phone: "",
     petis: "",
-    ratePerPeti: 7100,
+    trays: "",
+    ratePerPeti: categories[0]?.pricePerPeti || 6000,
     brokenEggs: 0,
     vehicleNo: "",
-    grade: "Grade-A White (Large)"
+    category: categories[0]?.name || "Flore",
+    paidAmount: "",
   });
 
   // When editRecord changes, prefill the form
   useEffect(() => {
     if (editRecord) {
+      const total = Number(editRecord.totalCost) || 0;
+      const paid = editRecord.paidAmount !== undefined ? Number(editRecord.paidAmount) : total;
+      setPaymentMode(paid >= total ? "full" : paid === 0 ? "unpaid" : "custom");
       setForm({
         supplier: editRecord.supplier || "",
         phone: editRecord.phone || "",
-        petis: editRecord.petis || "",
-        ratePerPeti: editRecord.ratePerPeti || 7100,
+        petis: editRecord.petis ?? "",
+        trays: editRecord.trays ?? "",
+        ratePerPeti: editRecord.ratePerPeti || 6000,
         brokenEggs: editRecord.brokenEggs || 0,
         vehicleNo: editRecord.vehicleNo || "",
-        grade: editRecord.grade || "Grade-A White (Large)"
+        category: editRecord.category || editRecord.grade || categories[0]?.name || "Flore",
+        paidAmount: String(paid),
       });
     } else {
+      setPaymentMode("full");
       setForm({
         supplier: "",
         phone: "",
         petis: "",
-        ratePerPeti: 7100,
+        trays: "",
+        ratePerPeti: categories[0]?.pricePerPeti || 6000,
         brokenEggs: 0,
         vehicleNo: "",
-        grade: "Grade-A White (Large)"
+        category: categories[0]?.name || "Flore",
+        paidAmount: "",
       });
     }
   }, [editRecord, isOpen]);
 
   if (!isOpen) return null;
 
-  // Calculation math with Broken Eggs (Damage / Toot Phoot)
+  // Calculation math with Petis, Trays (30 eggs), and Broken Eggs
+  const EGGS_PER_TRAY = 30;
   const petisCount = Number(form.petis) || 0;
+  const traysCount = Number(form.trays) || 0;
   const petiRate = Number(form.ratePerPeti) || 0;
   const singleEggRate = petiRate / EGGS_PER_PETI;
-  const grossEggs = petisCount * EGGS_PER_PETI;
+  const grossEggs = petisCount * EGGS_PER_PETI + traysCount * EGGS_PER_TRAY;
   const brokenCount = Math.min(grossEggs, Number(form.brokenEggs) || 0);
   const netEggs = Math.max(0, grossEggs - brokenCount);
-  const grossCost = petisCount * petiRate;
+  const traysCost = Math.round(traysCount * (petiRate / 12));
+  const grossCost = petisCount * petiRate + traysCost;
   const brokenDeduction = Math.round(brokenCount * singleEggRate);
   const finalCost = Math.max(0, grossCost - brokenDeduction);
 
+  const effectivePaid =
+    paymentMode === "full"
+      ? finalCost
+      : paymentMode === "unpaid"
+      ? 0
+      : Math.min(finalCost, Math.max(0, Number(form.paidAmount) || 0));
+  const remainingBalance = Math.max(0, finalCost - effectivePaid);
+  const paymentStatus = remainingBalance <= 0 ? "Paid" : effectivePaid === 0 ? "Unpaid" : "Partial";
+
+  const handleCategoryChange = (selectedName) => {
+    const matched = categories.find((c) => c.name === selectedName);
+    setForm((prev) => ({
+      ...prev,
+      category: selectedName,
+      ratePerPeti: matched ? matched.pricePerPeti : prev.ratePerPeti,
+    }));
+  };
+
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!form.supplier || !form.petis) return;
+    if (!form.supplier || (petisCount <= 0 && traysCount <= 0)) {
+      alert("Please enter supplier name and at least 1 Peti or 1 Tray.");
+      return;
+    }
 
     if (isEditing) {
       const updated = {
@@ -67,6 +111,7 @@ export default function StockModal({ isOpen, onClose, editRecord }) {
         supplier: form.supplier,
         phone: form.phone || "0300-1122334",
         petis: petisCount,
+        trays: traysCount,
         grossEggs: grossEggs,
         brokenEggs: brokenCount,
         netEggs: netEggs,
@@ -74,8 +119,12 @@ export default function StockModal({ isOpen, onClose, editRecord }) {
         ratePerPeti: petiRate,
         brokenDeduction: brokenDeduction,
         totalCost: finalCost,
+        paidAmount: effectivePaid,
+        remainingBalance,
+        paymentStatus,
         vehicleNo: form.vehicleNo || "TK-Commercial",
-        grade: form.grade
+        category: form.category,
+        grade: form.category,
       };
       updateStockInward(updated);
     } else {
@@ -85,6 +134,7 @@ export default function StockModal({ isOpen, onClose, editRecord }) {
         supplier: form.supplier,
         phone: form.phone || "0300-1122334",
         petis: petisCount,
+        trays: traysCount,
         grossEggs: grossEggs,
         brokenEggs: brokenCount,
         netEggs: netEggs,
@@ -92,11 +142,15 @@ export default function StockModal({ isOpen, onClose, editRecord }) {
         ratePerPeti: petiRate,
         brokenDeduction: brokenDeduction,
         totalCost: finalCost,
+        paidAmount: effectivePaid,
+        remainingBalance,
+        paymentStatus,
         vehicleNo: form.vehicleNo || "TK-Commercial",
-        grade: form.grade,
+        category: form.category,
+        grade: form.category,
         date: new Date().toISOString().split("T")[0],
         time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-        status: "Received in Warehouse"
+        status: "Received in Warehouse",
       };
       addStockInward(record);
     }
@@ -121,10 +175,10 @@ export default function StockModal({ isOpen, onClose, editRecord }) {
             )}
             <div>
               <h3 className="font-extrabold text-base">
-                {isEditing ? `Edit Stock Inward (${editRecord.id})` : "Add Incoming Stock (Stock In)"}
+                {isEditing ? `Edit Inventory (${editRecord.id})` : "Add Inventory (Stock Purchase)"}
               </h3>
               <p className="text-xs text-teal-200">
-                Purchases from Poultry Farms with damage & breakage deduction
+                Select egg category, enter quantity & supplier payment details
               </p>
             </div>
           </div>
@@ -176,23 +230,63 @@ export default function StockModal({ isOpen, onClose, editRecord }) {
             </div>
           </div>
 
-          {/* Petis, Rate & Broken Eggs */}
-          <div className="grid grid-cols-3 gap-3">
+          {/* Egg Category Selector (Auto-selects Rate / Peti) */}
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="font-bold text-slate-700">Egg Category *</label>
+              <span className="text-[10px] text-teal-700 font-semibold">
+                Rate auto-fills from Settings
+              </span>
+            </div>
+            <select
+              value={form.category}
+              onChange={(e) => handleCategoryChange(e.target.value)}
+              className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-900 focus:ring-2 focus:ring-amber-400"
+            >
+              {categories.map((cat) => (
+                <option key={cat.name} value={cat.name}>
+                  {cat.name} — Rs. {Number(cat.pricePerPeti).toLocaleString()} / Peti
+                </option>
+              ))}
+              {!categories.some((c) => c.name === form.category) && form.category && (
+                <option value={form.category}>{form.category}</option>
+              )}
+            </select>
+          </div>
+
+          {/* Petis, Trays, Rate & Broken Eggs */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             <div>
               <label className="font-bold text-slate-700 block mb-1">
-                Petis (Boxes) *
+                Petis (Boxes)
               </label>
               <input
                 type="number"
-                required
-                min="1"
-                placeholder="150"
+                min="0"
+                placeholder="0"
                 value={form.petis}
                 onChange={(e) => setForm({ ...form, petis: e.target.value })}
                 className="w-full bg-white border border-amber-300 rounded-xl px-3 py-2.5 font-bold text-slate-900 focus:ring-2 focus:ring-amber-400 text-sm"
               />
               <span className="text-[10px] text-slate-400 mt-0.5 block">
-                {petisCount * EGGS_PER_PETI} Eggs Gross
+                {petisCount * EGGS_PER_PETI} Eggs
+              </span>
+            </div>
+
+            <div>
+              <label className="font-bold text-slate-700 block mb-1">
+                Trays (30 Eggs)
+              </label>
+              <input
+                type="number"
+                min="0"
+                placeholder="0"
+                value={form.trays}
+                onChange={(e) => setForm({ ...form, trays: e.target.value })}
+                className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2.5 font-bold text-slate-900 focus:ring-2 focus:ring-amber-400 text-sm"
+              />
+              <span className="text-[10px] text-slate-400 mt-0.5 block">
+                {traysCount * EGGS_PER_TRAY} Eggs
               </span>
             </div>
 
@@ -216,7 +310,7 @@ export default function StockModal({ isOpen, onClose, editRecord }) {
             <div className="bg-red-50/70 p-1.5 rounded-xl border border-red-200">
               <label className="font-bold text-red-800 block text-[11px] mb-1 flex items-center gap-1">
                 <AlertTriangle className="w-3 h-3 text-red-600 shrink-0" />
-                <span>Toote Anday (Broken)</span>
+                <span>Broken</span>
               </label>
               <input
                 type="number"
@@ -233,11 +327,13 @@ export default function StockModal({ isOpen, onClose, editRecord }) {
           </div>
 
           {/* Real-time Calculation Summary Card */}
-          {form.petis && (
+          {(petisCount > 0 || traysCount > 0) && (
             <div className="p-3.5 bg-teal-50/80 rounded-2xl border border-teal-200 text-teal-950 space-y-1.5 text-xs">
               <div className="flex justify-between font-medium">
                 <span>Gross Eggs Received:</span>
-                <span className="font-bold">{grossEggs.toLocaleString()} Eggs ({petisCount} Petis × 360)</span>
+                <span className="font-bold">
+                  {grossEggs.toLocaleString()} Eggs ({petisCount}P{traysCount > 0 ? ` + ${traysCount}T` : ""})
+                </span>
               </div>
               {brokenCount > 0 && (
                 <div className="flex justify-between text-red-700 font-bold">
@@ -258,18 +354,93 @@ export default function StockModal({ isOpen, onClose, editRecord }) {
             </div>
           )}
 
-          <div>
-            <label className="font-bold text-slate-700 block mb-1">Egg Quality / Grade</label>
-            <select
-              value={form.grade}
-              onChange={(e) => setForm({ ...form, grade: e.target.value })}
-              className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs focus:ring-2 focus:ring-amber-400"
-            >
-              <option value="Grade-A White (Large)">Grade-A White (Large)</option>
-              <option value="Grade-A White (Medium)">Grade-A White (Medium)</option>
-              <option value="Golden Desi Eggs">Golden Desi Eggs</option>
-              <option value="Broiler Layer Fresh">Broiler Layer Fresh</option>
-            </select>
+          {/* Supplier Payment Section (Paid vs Baqaya / Udhaar) */}
+          <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="font-extrabold text-slate-800 text-xs">
+                Supplier Payment (Paise Diye)
+              </span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPaymentMode("full");
+                    setForm((p) => ({ ...p, paidAmount: String(finalCost) }));
+                  }}
+                  className={`px-2 py-1 rounded-lg text-[10px] font-bold border cursor-pointer transition-colors ${
+                    paymentMode === "full"
+                      ? "bg-emerald-600 text-white border-emerald-600"
+                      : "bg-white text-slate-600 border-slate-300 hover:bg-slate-100"
+                  }`}
+                >
+                  Full Paid
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPaymentMode("custom");
+                    setForm((p) => ({
+                      ...p,
+                      paidAmount: String(Math.round(finalCost / 2)),
+                    }));
+                  }}
+                  className={`px-2 py-1 rounded-lg text-[10px] font-bold border cursor-pointer transition-colors ${
+                    paymentMode === "custom"
+                      ? "bg-amber-400 text-slate-950 border-amber-400"
+                      : "bg-white text-slate-600 border-slate-300 hover:bg-slate-100"
+                  }`}
+                >
+                  Partial
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPaymentMode("unpaid");
+                    setForm((p) => ({ ...p, paidAmount: "0" }));
+                  }}
+                  className={`px-2 py-1 rounded-lg text-[10px] font-bold border cursor-pointer transition-colors ${
+                    paymentMode === "unpaid"
+                      ? "bg-red-600 text-white border-red-600"
+                      : "bg-white text-slate-600 border-slate-300 hover:bg-slate-100"
+                  }`}
+                >
+                  Udhaar (0)
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 items-end">
+              <div>
+                <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                  Paid Amount (Rs)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  max={finalCost}
+                  placeholder="0"
+                  value={paymentMode === "full" ? finalCost : paymentMode === "unpaid" ? 0 : form.paidAmount}
+                  onChange={(e) => {
+                    setPaymentMode("custom");
+                    setForm({ ...form, paidAmount: e.target.value });
+                  }}
+                  className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm font-black text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-700"
+                />
+              </div>
+
+              <div className="p-2 rounded-xl bg-white border border-slate-200 flex flex-col justify-center">
+                <span className="text-[10px] font-semibold text-slate-500">
+                  Remaining Baqaya (Udhaar):
+                </span>
+                <span
+                  className={`text-sm font-black ${
+                    remainingBalance > 0 ? "text-red-600" : "text-emerald-700"
+                  }`}
+                >
+                  Rs. {remainingBalance.toLocaleString()}
+                </span>
+              </div>
+            </div>
           </div>
 
           {/* Action Buttons */}
@@ -283,10 +454,10 @@ export default function StockModal({ isOpen, onClose, editRecord }) {
             </button>
             <button
               type="submit"
-              className="px-5 py-2.5 rounded-xl bg-[#044E45] hover:bg-[#033c35] text-white font-bold shadow-md shadow-teal-900/20 flex items-center gap-1.5"
+              className="px-5 py-2.5 rounded-xl bg-[#044E45] hover:bg-[#033c35] text-white font-bold shadow-md shadow-teal-900/20 flex items-center gap-1.5 cursor-pointer"
             >
               {isEditing ? <Edit3 className="w-4 h-4" /> : <PlusCircle className="w-4 h-4" />}
-              <span>{isEditing ? "Update Stock Inward" : "Save Stock Inward"}</span>
+              <span>{isEditing ? "Update Inventory" : "Save Inventory"}</span>
             </button>
           </div>
         </form>

@@ -74,6 +74,25 @@ const UserSchema = new mongoose.Schema(
       type: Number,
       default: 360,
     },
+    deletePasskey: {
+      type: String,
+      trim: true,
+      default: "1234",
+    },
+    eggCategories: {
+      type: [
+        {
+          name: { type: String, required: true, trim: true },
+          pricePerPeti: { type: Number, required: true, min: 0 },
+        },
+      ],
+      default: [
+        { name: "Flore", pricePerPeti: 6000 },
+        { name: "Grade-A White (Large)", pricePerPeti: 7100 },
+        { name: "Grade-A White (Medium)", pricePerPeti: 6800 },
+        { name: "Golden Desi Eggs", pricePerPeti: 8500 },
+      ],
+    },
   },
   {
     timestamps: true,
