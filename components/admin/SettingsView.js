@@ -160,9 +160,14 @@ export default function SettingsView() {
           godamCity: godamForm.godamCity,
           eggsPetiSize: Number(godamForm.eggsPetiSize) || 360,
         };
-        if (setSettings) setSettings(updated);
-        if (typeof window !== "undefined") {
-          localStorage.setItem("andagodam_settings", JSON.stringify(updated));
+        if (setSettings) {
+          setSettings((prev) => {
+            const merged = { ...prev, ...updated };
+            if (typeof window !== "undefined") {
+              localStorage.setItem("andagodam_settings", JSON.stringify(merged));
+            }
+            return merged;
+          });
         }
         if (refreshGlobalSettings) refreshGlobalSettings();
       } else {
@@ -264,7 +269,13 @@ export default function SettingsView() {
         const saved = data.settings?.eggCategories || cleaned;
         setEggCategories(saved);
         if (setSettings) {
-          setSettings((prev) => ({ ...prev, eggCategories: saved }));
+          setSettings((prev) => {
+            const merged = { ...prev, eggCategories: saved };
+            if (typeof window !== "undefined") {
+              localStorage.setItem("andagodam_settings", JSON.stringify(merged));
+            }
+            return merged;
+          });
         }
         if (refreshGlobalSettings) refreshGlobalSettings();
         showToast("success", "Egg categories saved successfully!");

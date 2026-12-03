@@ -36,7 +36,9 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
     customers,
     fetchCustomers,
     settings,
+    fetchSettings,
     stats,
+    fetchStats,
   } = useApp();
 
   const eggCategories =
@@ -48,6 +50,12 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
           { name: "Grade-A White (Medium)", pricePerPeti: 6800 },
           { name: "Golden Desi Eggs", pricePerPeti: 8500 },
         ];
+
+  // Ensure latest settings & category stock are fetched on mount
+  useEffect(() => {
+    if (fetchSettings) fetchSettings();
+    if (fetchStats) fetchStats();
+  }, [fetchSettings, fetchStats]);
 
   const [isUploading, setIsUploading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -72,6 +80,19 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
     paymentMode: "Cash",
     paidAmount: "7300",
   });
+
+  // Sync selected category when settings.eggCategories finishes loading/updating
+  useEffect(() => {
+    if (eggCategories.length > 0) {
+      setForm((prev) => {
+        const exists = eggCategories.some(
+          (c) => c.name.toLowerCase() === (prev.category || "").toLowerCase()
+        );
+        if (exists) return prev;
+        return { ...prev, category: eggCategories[0].name };
+      });
+    }
+  }, [settings?.eggCategories]);
 
   // State for previous pending udhaar lookup by phone
   const [pendingUdhaar, setPendingUdhaar] = useState({

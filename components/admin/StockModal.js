@@ -5,7 +5,13 @@ import { useApp } from "@/context/AppContext";
 import { X, PlusCircle, Edit3, AlertTriangle, CheckCircle2 } from "lucide-react";
 
 export default function StockModal({ isOpen, onClose, editRecord }) {
-  const { addStockInward, updateStockInward, stockInwards, EGGS_PER_PETI, settings } = useApp();
+  const { addStockInward, updateStockInward, stockInwards, EGGS_PER_PETI, settings, fetchSettings } = useApp();
+
+  useEffect(() => {
+    if (isOpen && fetchSettings) {
+      fetchSettings();
+    }
+  }, [isOpen, fetchSettings]);
 
   const isEditing = !!editRecord;
   const categories =
@@ -84,6 +90,21 @@ export default function StockModal({ isOpen, onClose, editRecord }) {
       });
     }
   }, [editRecord, isOpen]);
+
+  // Sync default category/rate when settings.eggCategories loads for a new batch
+  useEffect(() => {
+    if (isOpen && !editRecord && categories.length > 0) {
+      setForm((prev) => {
+        const exists = categories.some((c) => c.name === prev.category);
+        if (exists) return prev;
+        return {
+          ...prev,
+          category: categories[0].name,
+          ratePerPeti: categories[0].pricePerPeti ?? prev.ratePerPeti,
+        };
+      });
+    }
+  }, [isOpen, editRecord, settings?.eggCategories]);
 
   if (!isOpen) return null;
 
