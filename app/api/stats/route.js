@@ -184,20 +184,22 @@ export async function GET(req) {
       new Set([...configuredCats, ...Object.keys(inwardCatMap), ...Object.keys(outwardCatMap)])
     );
 
-    const categoryStock = allCatNames.map((cat) => {
-      const inward = inwardCatMap[cat] || 0;
-      const outward = outwardCatMap[cat] || 0;
-      const avail = Math.max(0, inward - outward);
-      return {
-        category: cat,
-        inwardEggs: inward,
-        outwardEggs: outward,
-        availableEggs: avail,
-        availablePetis: Math.floor(avail / EGGS_PER_PETI),
-        availableTrays: Math.floor((avail % EGGS_PER_PETI) / 30),
-        availableLoose: avail % 30,
-      };
-    });
+    const categoryStock = allCatNames
+      .map((cat) => {
+        const inward = inwardCatMap[cat] || 0;
+        const outward = outwardCatMap[cat] || 0;
+        const avail = Math.max(0, inward - outward);
+        return {
+          category: cat,
+          inwardEggs: inward,
+          outwardEggs: outward,
+          availableEggs: avail,
+          availablePetis: Math.floor(avail / EGGS_PER_PETI),
+          availableTrays: Math.floor((avail % EGGS_PER_PETI) / 30),
+          availableLoose: avail % 30,
+        };
+      })
+      .filter((item) => item.inwardEggs > 0 || item.outwardEggs > 0);
 
     // Compute average purchase cost per egg from all inward records
     const allInwardCost = stockAllAgg[0]?.totalCost || 0;
