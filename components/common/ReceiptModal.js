@@ -177,35 +177,70 @@ export default function ReceiptModal() {
 
           {/* Items Rows */}
           <div className="space-y-1.5 py-2 text-[10.5px] border-b border-dashed border-neutral-400">
-            {/* Petis */}
-            {Number(activeReceipt.petis) > 0 && (
-              <div>
-                <div className="flex justify-between font-bold text-black">
-                  <span className="flex-1 text-left truncate pr-1">PETIS ({activeReceipt.petis * EGGS_PER_PETI} EGGS)</span>
-                  <span className="w-10 text-right">{activeReceipt.petis}</span>
-                  <span className="w-14 text-right">{Number(activeReceipt.ratePerPeti).toLocaleString()}</span>
-                  <span className="w-16 text-right font-black">{(activeReceipt.petis * activeReceipt.ratePerPeti).toLocaleString()}</span>
-                </div>
-                {activeReceipt.govtRatePerPeti && Number(activeReceipt.govtRatePerPeti) > Number(activeReceipt.ratePerPeti) && (
-                  <div className="text-[9px] text-neutral-600">
-                    Govt Rate: {Number(activeReceipt.govtRatePerPeti).toLocaleString()} | Disc: -{Number(activeReceipt.govtRatePerPeti) - Number(activeReceipt.ratePerPeti)}/peti
+            {Array.isArray(activeReceipt.items) && activeReceipt.items.length > 0 ? (
+              activeReceipt.items.map((it, idx) => {
+                const itPetis = Number(it.petis) || 0;
+                const itLoose = Number(it.looseEggs) || 0;
+                const itRate = Number(it.ratePerPeti) || 0;
+                const itGovt = Number(it.govtRatePerPeti) || 0;
+                const itTotal = Number(it.amount) || 0;
+                const qtyParts = [];
+                if (itPetis > 0) qtyParts.push(`${itPetis}P`);
+                if (it.trays > 0) qtyParts.push(`${it.trays}T`);
+                if (it.khulayAnday > 0) qtyParts.push(`${it.khulayAnday}E`);
+                if (qtyParts.length === 0 && itLoose > 0) qtyParts.push(`${itLoose}E`);
+
+                return (
+                  <div key={idx}>
+                    <div className="flex justify-between font-bold text-black">
+                      <span className="flex-1 text-left truncate pr-1">
+                        EGGS ITEM {activeReceipt.items.length > 1 ? `#${idx + 1}` : ""} ({Number(it.grossEggs || itPetis * EGGS_PER_PETI + itLoose).toLocaleString()}E)
+                      </span>
+                      <span className="w-12 text-right">{qtyParts.join("+") || "0"}</span>
+                      <span className="w-14 text-right">{itRate.toLocaleString()}</span>
+                      <span className="w-16 text-right font-black">{itTotal.toLocaleString()}</span>
+                    </div>
+                    {itGovt > itRate && (
+                      <div className="text-[9px] text-neutral-600">
+                        Govt Rate: {itGovt.toLocaleString()} | Disc: -{itGovt - itRate}/peti
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            ) : (
+              <>
+                {/* Legacy Single-Item Display: Petis */}
+                {Number(activeReceipt.petis) > 0 && (
+                  <div>
+                    <div className="flex justify-between font-bold text-black">
+                      <span className="flex-1 text-left truncate pr-1">PETIS ({activeReceipt.petis * EGGS_PER_PETI} EGGS)</span>
+                      <span className="w-10 text-right">{activeReceipt.petis}</span>
+                      <span className="w-14 text-right">{Number(activeReceipt.ratePerPeti).toLocaleString()}</span>
+                      <span className="w-16 text-right font-black">{(activeReceipt.petis * activeReceipt.ratePerPeti).toLocaleString()}</span>
+                    </div>
+                    {activeReceipt.govtRatePerPeti && Number(activeReceipt.govtRatePerPeti) > Number(activeReceipt.ratePerPeti) && (
+                      <div className="text-[9px] text-neutral-600">
+                        Govt Rate: {Number(activeReceipt.govtRatePerPeti).toLocaleString()} | Disc: -{Number(activeReceipt.govtRatePerPeti) - Number(activeReceipt.ratePerPeti)}/peti
+                      </div>
+                    )}
                   </div>
                 )}
-              </div>
-            )}
 
-            {/* Loose Eggs */}
-            {activeReceipt.looseEggs > 0 && (
-              <div className="flex justify-between font-bold text-black">
-                <span className="flex-1 text-left truncate pr-1">LOOSE / TRAYS</span>
-                <span className="w-10 text-right">{activeReceipt.looseEggs}</span>
-                <span className="w-14 text-right">{activeReceipt.ratePerEgg}</span>
-                <span className="w-16 text-right font-black">
-                  {Math.round(
-                    activeReceipt.looseEggs * (activeReceipt.ratePerPeti / EGGS_PER_PETI)
-                  ).toLocaleString()}
-                </span>
-              </div>
+                {/* Loose Eggs */}
+                {activeReceipt.looseEggs > 0 && (
+                  <div className="flex justify-between font-bold text-black">
+                    <span className="flex-1 text-left truncate pr-1">LOOSE / TRAYS</span>
+                    <span className="w-10 text-right">{activeReceipt.looseEggs}</span>
+                    <span className="w-14 text-right">{activeReceipt.ratePerEgg}</span>
+                    <span className="w-16 text-right font-black">
+                      {Math.round(
+                        activeReceipt.looseEggs * (activeReceipt.ratePerPeti / EGGS_PER_PETI)
+                      ).toLocaleString()}
+                    </span>
+                  </div>
+                )}
+              </>
             )}
 
             {/* Broken Eggs Deduction */}

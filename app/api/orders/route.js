@@ -266,6 +266,7 @@ export async function GET(req) {
       trays: o.trays || (o.looseEggs ? Math.floor(o.looseEggs / 30) : 0),
       looseEggs: o.looseEggs || 0,
       category: o.category || "",
+      items: Array.isArray(o.items) ? o.items : [],
       grossEggs: o.grossEggs || o.petis * EGGS_PER_PETI + (o.looseEggs || 0),
       brokenEggs: o.brokenEggs || 0,
       netEggs: o.netEggs || (o.petis * EGGS_PER_PETI + (o.looseEggs || 0) - (o.brokenEggs || 0)),
@@ -319,62 +320,135 @@ export async function POST(req) {
     const invoiceNo = String(count + 1).padStart(4, "0");
 
     const EGGS_PER_TRAY = 30;
-    const petis = Number(data.petis) || 0;
-    const trays = Number(data.trays) || 0;
-    const khulayAnday = Number(data.khulayAnday) || 0;
-    const looseEggs =
-      data.looseEggs !== undefined && data.looseEggs !== ""
-        ? Number(data.looseEggs) || 0
-        : trays * EGGS_PER_TRAY + khulayAnday;
-    const ratePerPeti = Number(data.ratePerPeti) || 0;
-    const govtRatePerPeti = Number(data.govtRatePerPeti) || ratePerPeti;
-    const singleEggRate = ratePerPeti / EGGS_PER_PETI;
 
-    const grossEggs = petis * EGGS_PER_PETI + looseEggs;
-    const brokenEggs = Math.min(grossEggs, Number(data.brokenEggs) || 0);
-    const netEggs = Math.max(0, grossEggs - brokenEggs);
-
-    // Enforce category-wise stock availability before creating order
-    const selectedCat = (data.category || "").trim();
-    if (selectedCat) {
-      const [inwardAgg, outwardAgg] = await Promise.all([
-        StockInward.aggregate([
-          {
-            $match: {
-              $or: [
-                { category: selectedCat },
-                { category: { $in: [null, ""] }, grade: selectedCat },
-                { category: { $exists: false }, grade: selectedCat },
-              ],
+    // Normalize incoming items (supports multi-item bills OR legacy single-item payload)
+    const rawItems =
+      Array.isArray(data.items) && data.items.length > 0
+        ? data.items
+        : [
+            {
+              category: data.category || "",
+              petis: data.petis,
+              trays: data.trays,
+              khulayAnday: data.khulayAnday,
+              looseEggs: data.looseEggs,
+              brokenEggs: data.brokenEggs,
+              govtRatePerPeti: data.govtRatePerPeti,
+              ratePerPeti: data.ratePerPeti,
             },
-          },
-          { $group: { _id: null, totalNet: { $sum: "$netEggs" } } },
-        ]),
-        Order.aggregate([
-          { $match: { category: selectedCat } },
-          { $group: { _id: null, totalGross: { $sum: "$grossEggs" } } },
-        ]),
-      ]);
-      const catInward = inwardAgg[0]?.totalNet || 0;
-      const catOutward = outwardAgg[0]?.totalGross || 0;
-      const catAvailable = Math.max(0, catInward - catOutward);
+          ];
 
-      if (grossEggs > catAvailable) {
-        return NextResponse.json(
-          {
-            success: false,
-            error: `Insufficient stock for "${selectedCat}". Available: ${catAvailable.toLocaleString()} Eggs, Requested: ${grossEggs.toLocaleString()} Eggs.`,
-          },
-          { status: 400 }
-        );
+    const normalizedItems = rawItems.map((it) => {
+      const iPetis = Number(it.petis) || 0;
+      const iTrays = Number(it.trays) || 0;
+      const iKhulay = Number(it.khulayAnday) || 0;
+      const iLoose =
+        it.looseEggs !== undefined && it.looseEggs !== ""
+          ? Number(it.looseEggs) || 0
+          : iTrays * EGGS_PER_TRAY + iKhulay;
+      const iRate = Number(it.ratePerPeti) || 0;
+      const iGovtRate = Number(it.govtRatePerPeti) || iRate;
+      const iSingleRate = iRate / EGGS_PER_PETI;
+      const iGross = iPetis * EGGS_PER_PETI + iLoose;
+      const iBroken = Math.min(iGross, Number(it.brokenEggs) || 0);
+      const iNet = Math.max(0, iGross - iBroken);
+
+      const iTraysAmt = Math.round(iTrays * (iRate / 12));
+      const iExtraSingle = Math.max(0, iLoose - iTrays * EGGS_PER_TRAY);
+      const iExtraAmt = Math.round(iExtraSingle * iSingleRate);
+      const iAmount = iPetis * iRate + iTraysAmt + iExtraAmt;
+
+      return {
+        category: (it.category || "").trim(),
+        petis: iPetis,
+        trays: iTrays,
+        khulayAnday: iKhulay,
+        looseEggs: iLoose,
+        grossEggs: iGross,
+        brokenEggs: iBroken,
+        netEggs: iNet,
+        govtRatePerPeti: iGovtRate,
+        ratePerPeti: iRate,
+        amount: iAmount,
+      };
+    });
+
+    const petis = normalizedItems.reduce((s, i) => s + i.petis, 0);
+    const trays = normalizedItems.reduce((s, i) => s + i.trays, 0);
+    const looseEggs = normalizedItems.reduce((s, i) => s + i.looseEggs, 0);
+    const grossEggs = normalizedItems.reduce((s, i) => s + i.grossEggs, 0);
+    const brokenEggs = normalizedItems.reduce((s, i) => s + i.brokenEggs, 0);
+    const netEggs = normalizedItems.reduce((s, i) => s + i.netEggs, 0);
+    const grossBill = normalizedItems.reduce((s, i) => s + i.amount, 0);
+
+    const ratePerPeti = normalizedItems[0]?.ratePerPeti || Number(data.ratePerPeti) || 0;
+    const govtRatePerPeti = normalizedItems[0]?.govtRatePerPeti || Number(data.govtRatePerPeti) || ratePerPeti;
+    const singleEggRate = grossEggs > 0 ? grossBill / grossEggs : ratePerPeti / EGGS_PER_PETI;
+
+    const uniqueCats = Array.from(new Set(normalizedItems.map((i) => i.category).filter(Boolean)));
+    const combinedCategory = uniqueCats.join(", ");
+
+    // Enforce category-wise stock availability for EVERY category in the bill
+    const requestedByCat = {};
+    for (const it of normalizedItems) {
+      if (!it.category) continue;
+      requestedByCat[it.category] = (requestedByCat[it.category] || 0) + it.grossEggs;
+    }
+
+    const requestedCats = Object.keys(requestedByCat);
+    if (requestedCats.length > 0) {
+      const [allStocksForCat, catOrders] = await Promise.all([
+        StockInward.find().select("category grade netEggs items").lean(),
+        Order.find({
+          $or: [
+            { "items.0": { $exists: true } },
+            { category: { $exists: true, $ne: "" } },
+          ],
+        })
+          .select("category grossEggs items")
+          .lean(),
+      ]);
+
+      const inwardMap = {};
+      for (const stk of allStocksForCat) {
+        if (Array.isArray(stk.items) && stk.items.length > 0) {
+          for (const it of stk.items) {
+            const c = (it.category || stk.category || stk.grade || "Flore").trim();
+            inwardMap[c] = (inwardMap[c] || 0) + (Number(it.netEggs) || 0);
+          }
+        } else {
+          const c = (stk.category || stk.grade || "Flore").trim();
+          inwardMap[c] = (inwardMap[c] || 0) + (Number(stk.netEggs) || 0);
+        }
+      }
+
+      const outwardMap = {};
+      for (const ord of catOrders) {
+        if (Array.isArray(ord.items) && ord.items.length > 0) {
+          for (const it of ord.items) {
+            const c = (it.category || "").trim();
+            if (c) outwardMap[c] = (outwardMap[c] || 0) + (Number(it.grossEggs) || 0);
+          }
+        } else {
+          const c = (ord.category || "").trim();
+          if (c) outwardMap[c] = (outwardMap[c] || 0) + (Number(ord.grossEggs) || 0);
+        }
+      }
+
+      for (const cat of requestedCats) {
+        const avail = Math.max(0, (inwardMap[cat] || 0) - (outwardMap[cat] || 0));
+        if (requestedByCat[cat] > avail) {
+          return NextResponse.json(
+            {
+              success: false,
+              error: `Insufficient stock for "${cat}". Available: ${avail.toLocaleString()} Eggs, Requested: ${requestedByCat[cat].toLocaleString()} Eggs.`,
+            },
+            { status: 400 }
+          );
+        }
       }
     }
 
-    // 1 Peti = 12 Trays = 360 eggs. Rate per tray = ratePerPeti / 12
-    const traysAmount = Math.round(trays * (ratePerPeti / 12));
-    const extraSingleEggs = Math.max(0, looseEggs - trays * EGGS_PER_TRAY);
-    const extraLooseAmount = Math.round(extraSingleEggs * singleEggRate);
-    const grossBill = petis * ratePerPeti + traysAmount + extraLooseAmount;
     // Per business rule: broken eggs are tracked for warehouse pool, but NOT deducted from customer bill
     const brokenDeduction = 0;
     const currentSaleAmount = grossBill;
@@ -432,7 +506,8 @@ export async function POST(req) {
       petis,
       trays,
       looseEggs,
-      category: data.category || "",
+      category: combinedCategory,
+      items: normalizedItems,
       grossEggs,
       brokenEggs,
       netEggs,
@@ -495,6 +570,7 @@ export async function POST(req) {
         trays: newOrder.trays,
         looseEggs: newOrder.looseEggs,
         category: newOrder.category || "",
+        items: newOrder.items || [],
         grossEggs: newOrder.grossEggs,
         brokenEggs: newOrder.brokenEggs,
         netEggs: newOrder.netEggs,

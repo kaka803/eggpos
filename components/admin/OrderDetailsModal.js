@@ -221,6 +221,31 @@ export default function OrderDetailsModal({ order, isOpen, onClose, onEditOrder 
             </div>
 
             <div className="space-y-1.5 pt-1 border-t border-amber-200/60">
+              {Array.isArray(current.items) && current.items.length > 0 && (
+                <div className="space-y-1.5 pb-1.5 border-b border-amber-200/60">
+                  {current.items.map((it, idx) => (
+                    <div
+                      key={idx}
+                      className="p-2 rounded-xl bg-white border border-amber-200 flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <span className="text-[10px] font-black px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200 inline-block mb-0.5">
+                          {it.category || "Egg Item"}
+                        </span>
+                        <div className="text-[11px] font-bold text-slate-800">
+                          {it.petis > 0 ? `${it.petis} Petis` : ""}
+                          {it.trays > 0 ? `${it.petis > 0 ? " + " : ""}${it.trays} Trays` : ""}
+                          {it.khulayAnday > 0 ? `${it.petis > 0 || it.trays > 0 ? " + " : ""}${it.khulayAnday} Eggs` : ""}
+                          {" "}@ Rs. {Number(it.ratePerPeti || 0).toLocaleString()}/peti
+                        </div>
+                      </div>
+                      <strong className="text-slate-900 font-black shrink-0">
+                        Rs. {Number(it.amount || 0).toLocaleString()}
+                      </strong>
+                    </div>
+                  ))}
+                </div>
+              )}
               <div className="flex justify-between text-slate-800">
                 <span>
                   <strong>{current.petis} Petis (Boxes)</strong> × {EGGS_PER_PETI} Eggs

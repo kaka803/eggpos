@@ -19,6 +19,7 @@ export default function StockModal({ isOpen, onClose, editRecord }) {
         ];
 
   const [paymentMode, setPaymentMode] = useState("full"); // 'full' | 'custom' | 'unpaid'
+  const [batchItems, setBatchItems] = useState([]);
   const [form, setForm] = useState({
     supplier: "",
     phone: "",
@@ -37,18 +38,38 @@ export default function StockModal({ isOpen, onClose, editRecord }) {
       const total = Number(editRecord.totalCost) || 0;
       const paid = editRecord.paidAmount !== undefined ? Number(editRecord.paidAmount) : total;
       setPaymentMode(paid >= total ? "full" : paid === 0 ? "unpaid" : "custom");
-      setForm({
-        supplier: editRecord.supplier || "",
-        phone: editRecord.phone || "",
-        petis: editRecord.petis ?? "",
-        trays: editRecord.trays ?? "",
-        ratePerPeti: editRecord.ratePerPeti || 6000,
-        brokenEggs: editRecord.brokenEggs || 0,
-        vehicleNo: editRecord.vehicleNo || "",
-        category: editRecord.category || editRecord.grade || categories[0]?.name || "Flore",
-        paidAmount: String(paid),
-      });
+
+      const existingItems = Array.isArray(editRecord.items) ? editRecord.items : [];
+      if (existingItems.length > 1) {
+        setBatchItems(existingItems);
+        setForm({
+          supplier: editRecord.supplier || "",
+          phone: editRecord.phone || "",
+          petis: "",
+          trays: "",
+          ratePerPeti: categories[0]?.pricePerPeti || 6000,
+          brokenEggs: 0,
+          vehicleNo: editRecord.vehicleNo || "",
+          category: categories[0]?.name || "Flore",
+          paidAmount: String(paid),
+        });
+      } else {
+        setBatchItems([]);
+        const single = existingItems[0];
+        setForm({
+          supplier: editRecord.supplier || "",
+          phone: editRecord.phone || "",
+          petis: single ? single.petis ?? "" : editRecord.petis ?? "",
+          trays: single ? single.trays ?? "" : editRecord.trays ?? "",
+          ratePerPeti: single?.ratePerPeti || editRecord.ratePerPeti || 6000,
+          brokenEggs: single?.brokenEggs ?? editRecord.brokenEggs ?? 0,
+          vehicleNo: editRecord.vehicleNo || "",
+          category: single?.category || editRecord.category || editRecord.grade || categories[0]?.name || "Flore",
+          paidAmount: String(paid),
+        });
+      }
     } else {
+      setBatchItems([]);
       setPaymentMode("full");
       setForm({
         supplier: "",
@@ -66,7 +87,7 @@ export default function StockModal({ isOpen, onClose, editRecord }) {
 
   if (!isOpen) return null;
 
-  // Calculation math with Petis, Trays (30 eggs), and Broken Eggs
+  // Calculation math for current item editor
   const EGGS_PER_TRAY = 30;
   const petisCount = Number(form.petis) || 0;
   const traysCount = Number(form.trays) || 0;
@@ -78,7 +99,34 @@ export default function StockModal({ isOpen, onClose, editRecord }) {
   const traysCost = Math.round(traysCount * (petiRate / 12));
   const grossCost = petisCount * petiRate + traysCost;
   const brokenDeduction = Math.round(brokenCount * singleEggRate);
-  const finalCost = Math.max(0, grossCost - brokenDeduction);
+  const itemFinalCost = Math.max(0, grossCost - brokenDeduction);
+
+  const currentEditorItem = {
+    category: form.category,
+    petis: petisCount,
+    trays: traysCount,
+    grossEggs,
+    brokenEggs: brokenCount,
+    netEggs,
+    ratePerPeti: petiRate,
+    brokenDeduction,
+    totalCost: itemFinalCost,
+  };
+
+  const effectiveItems =
+    batchItems.length === 0
+      ? [currentEditorItem]
+      : petisCount > 0 || traysCount > 0
+      ? [...batchItems, currentEditorItem]
+      : batchItems;
+
+  const totalPetisCount = effectiveItems.reduce((s, i) => s + (Number(i.petis) || 0), 0);
+  const totalTraysCount = effectiveItems.reduce((s, i) => s + (Number(i.trays) || 0), 0);
+  const totalGrossEggs = effectiveItems.reduce((s, i) => s + (Number(i.grossEggs) || 0), 0);
+  const totalBrokenCount = effectiveItems.reduce((s, i) => s + (Number(i.brokenEggs) || 0), 0);
+  const totalNetEggs = effectiveItems.reduce((s, i) => s + (Number(i.netEggs) || 0), 0);
+  const totalBrokenDeduction = effectiveItems.reduce((s, i) => s + (Number(i.brokenDeduction) || 0), 0);
+  const finalCost = effectiveItems.reduce((s, i) => s + (Number(i.totalCost) || 0), 0);
 
   const effectivePaid =
     paymentMode === "full"
@@ -98,33 +146,55 @@ export default function StockModal({ isOpen, onClose, editRecord }) {
     }));
   };
 
+  const handleAddItemToBatch = () => {
+    if (petisCount <= 0 && traysCount <= 0) {
+      alert("Please enter at least 1 Peti or 1 Tray before adding.");
+      return;
+    }
+    setBatchItems((prev) => [...prev, currentEditorItem]);
+    setForm((prev) => ({
+      ...prev,
+      petis: "",
+      trays: "",
+      brokenEggs: 0,
+    }));
+  };
+
+  const handleRemoveBatchItem = (idx) => {
+    setBatchItems((prev) => prev.filter((_, i) => i !== idx));
+  };
+
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!form.supplier || (petisCount <= 0 && traysCount <= 0)) {
+    if (!form.supplier || (totalPetisCount <= 0 && totalTraysCount <= 0)) {
       alert("Please enter supplier name and at least 1 Peti or 1 Tray.");
       return;
     }
+
+    const uniqueCats = Array.from(new Set(effectiveItems.map((i) => i.category).filter(Boolean)));
+    const combinedCategory = uniqueCats.join(", ") || form.category;
 
     if (isEditing) {
       const updated = {
         ...editRecord,
         supplier: form.supplier,
         phone: form.phone || "0300-1122334",
-        petis: petisCount,
-        trays: traysCount,
-        grossEggs: grossEggs,
-        brokenEggs: brokenCount,
-        netEggs: netEggs,
-        eggsCount: netEggs,
-        ratePerPeti: petiRate,
-        brokenDeduction: brokenDeduction,
+        petis: totalPetisCount,
+        trays: totalTraysCount,
+        grossEggs: totalGrossEggs,
+        brokenEggs: totalBrokenCount,
+        netEggs: totalNetEggs,
+        eggsCount: totalNetEggs,
+        ratePerPeti: effectiveItems[0]?.ratePerPeti || petiRate,
+        brokenDeduction: totalBrokenDeduction,
         totalCost: finalCost,
         paidAmount: effectivePaid,
         remainingBalance,
         paymentStatus,
         vehicleNo: form.vehicleNo || "TK-Commercial",
-        category: form.category,
-        grade: form.category,
+        category: combinedCategory,
+        grade: combinedCategory,
+        items: effectiveItems,
       };
       updateStockInward(updated);
     } else {
@@ -133,21 +203,22 @@ export default function StockModal({ isOpen, onClose, editRecord }) {
         id: newId,
         supplier: form.supplier,
         phone: form.phone || "0300-1122334",
-        petis: petisCount,
-        trays: traysCount,
-        grossEggs: grossEggs,
-        brokenEggs: brokenCount,
-        netEggs: netEggs,
-        eggsCount: netEggs,
-        ratePerPeti: petiRate,
-        brokenDeduction: brokenDeduction,
+        petis: totalPetisCount,
+        trays: totalTraysCount,
+        grossEggs: totalGrossEggs,
+        brokenEggs: totalBrokenCount,
+        netEggs: totalNetEggs,
+        eggsCount: totalNetEggs,
+        ratePerPeti: effectiveItems[0]?.ratePerPeti || petiRate,
+        brokenDeduction: totalBrokenDeduction,
         totalCost: finalCost,
         paidAmount: effectivePaid,
         remainingBalance,
         paymentStatus,
         vehicleNo: form.vehicleNo || "TK-Commercial",
-        category: form.category,
-        grade: form.category,
+        category: combinedCategory,
+        grade: combinedCategory,
+        items: effectiveItems,
         date: new Date().toISOString().split("T")[0],
         time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
         status: "Received in Warehouse",
@@ -160,9 +231,9 @@ export default function StockModal({ isOpen, onClose, editRecord }) {
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-white w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden border border-slate-200 my-auto">
+      <div className="bg-white w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden border border-slate-200 my-auto max-h-[92vh] flex flex-col">
         {/* Modal Header */}
-        <div className="bg-[#044E45] text-white p-5 flex items-center justify-between">
+        <div className="bg-[#044E45] text-white p-5 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
             {isEditing ? (
               <div className="w-9 h-9 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center font-bold">
@@ -192,7 +263,7 @@ export default function StockModal({ isOpen, onClose, editRecord }) {
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs">
+        <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs overflow-y-auto">
           <div>
             <label className="font-bold text-slate-700 block mb-1">
               Poultry Farm / Supplier Name *
@@ -326,24 +397,78 @@ export default function StockModal({ isOpen, onClose, editRecord }) {
             </div>
           </div>
 
-          {/* Real-time Calculation Summary Card */}
-          {(petisCount > 0 || traysCount > 0) && (
-            <div className="p-3.5 bg-teal-50/80 rounded-2xl border border-teal-200 text-teal-950 space-y-1.5 text-xs">
-              <div className="flex justify-between font-medium">
-                <span>Gross Eggs Received:</span>
-                <span className="font-bold">
-                  {grossEggs.toLocaleString()} Eggs ({petisCount}P{traysCount > 0 ? ` + ${traysCount}T` : ""})
+          {/* Add Item to Batch Button (for multi-category inventory) */}
+          <button
+            type="button"
+            onClick={handleAddItemToBatch}
+            className="w-full py-2.5 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 text-slate-900 border-2 border-dashed border-amber-400 font-black text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <PlusCircle className="w-4 h-4 text-amber-700" />
+            <span>+ Add Item to Batch (Aur Category Shamil Karein)</span>
+          </button>
+
+          {/* Added Batch Items List */}
+          {batchItems.length > 0 && (
+            <div className="bg-slate-50 p-3 rounded-2xl border border-slate-200 space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-black text-slate-900">
+                  Batch Items ({batchItems.length})
+                </span>
+                <span className="font-bold text-teal-800">
+                  {batchItems.reduce((s, i) => s + (Number(i.netEggs) || 0), 0).toLocaleString()} Net Eggs
                 </span>
               </div>
-              {brokenCount > 0 && (
+              <div className="divide-y divide-slate-200/70">
+                {batchItems.map((it, idx) => (
+                  <div key={idx} className="py-2 flex items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <span className="font-extrabold text-slate-900 block truncate">
+                        {it.category}
+                      </span>
+                      <span className="text-[11px] text-slate-500">
+                        {it.petis > 0 ? `${it.petis}P` : ""}
+                        {it.trays > 0 ? `${it.petis > 0 ? " + " : ""}${it.trays}T` : ""}
+                        {" "}• @ Rs. {Number(it.ratePerPeti).toLocaleString()}
+                        {it.brokenEggs > 0 ? ` • Broken: ${it.brokenEggs}` : ""}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <strong className="text-slate-900 font-black">
+                        Rs. {Number(it.totalCost).toLocaleString()}
+                      </strong>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveBatchItem(idx)}
+                        className="p-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 cursor-pointer"
+                        title="Remove item"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Real-time Calculation Summary Card */}
+          {(totalPetisCount > 0 || totalTraysCount > 0) && (
+            <div className="p-3.5 bg-teal-50/80 rounded-2xl border border-teal-200 text-teal-950 space-y-1.5 text-xs">
+              <div className="flex justify-between font-medium">
+                <span>Gross Eggs Received ({effectiveItems.length} {effectiveItems.length > 1 ? "Items" : "Item"}):</span>
+                <span className="font-bold">
+                  {totalGrossEggs.toLocaleString()} Eggs ({totalPetisCount}P{totalTraysCount > 0 ? ` + ${totalTraysCount}T` : ""})
+                </span>
+              </div>
+              {totalBrokenCount > 0 && (
                 <div className="flex justify-between text-red-700 font-bold">
                   <span>Damaged / Broken Eggs (Toot Phoot):</span>
-                  <span>- {brokenCount} Eggs (- Rs. {brokenDeduction.toLocaleString()})</span>
+                  <span>- {totalBrokenCount} Eggs (- Rs. {totalBrokenDeduction.toLocaleString()})</span>
                 </div>
               )}
               <div className="flex justify-between text-teal-900 pt-1 border-t border-teal-200 font-black text-xs">
                 <span>Net Usable Godam Stock Added:</span>
-                <span>{netEggs.toLocaleString()} Usable Eggs</span>
+                <span>{totalNetEggs.toLocaleString()} Usable Eggs</span>
               </div>
               <div className="flex justify-between items-baseline pt-1 border-t border-teal-300">
                 <span className="font-bold text-slate-800">Final Net Purchase Bill:</span>

@@ -52,6 +52,8 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
   const [isUploading, setIsUploading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [paymentPreset, setPaymentPreset] = useState("full"); // 'full' | 'current' | 'credit' | 'custom'
+  const [billItems, setBillItems] = useState([]); // Multi-category / multi-item cart list
+  const [showConfirmModal, setShowConfirmModal] = useState(false);
 
   const [form, setForm] = useState({
     entryMode: "manual", // 'manual' | 'photo'
@@ -315,7 +317,39 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
   const trayRate = singleEggRate * EGGS_PER_TRAY; // Rate per tray = ratePerPeti / 12
   const traysAmount = Math.round(traysCount * trayRate);
   const khulayAndayAmount = Math.round(khulayAndayCount * singleEggRate);
-  const grossBill = petisCount * petiRate + traysAmount + khulayAndayAmount;
+  const currentEditorAmount = petisCount * petiRate + traysAmount + khulayAndayAmount;
+
+  const currentEditorItem = {
+    category: form.category || "",
+    petis: petisCount,
+    trays: traysCount,
+    khulayAnday: khulayAndayCount,
+    looseEggs: looseCount,
+    grossEggs,
+    brokenEggs: brokenCount,
+    netEggs,
+    govtRatePerPeti: govtRate || petiRate,
+    ratePerPeti: petiRate,
+    amount: currentEditorAmount,
+  };
+
+  // Effective bill items = added items + current editor (if non-empty, or if no items added yet)
+  const effectiveItems =
+    billItems.length === 0
+      ? [currentEditorItem]
+      : petisCount > 0 || looseCount > 0
+      ? [...billItems, currentEditorItem]
+      : billItems;
+
+  const totalPetisCount = effectiveItems.reduce((s, i) => s + (Number(i.petis) || 0), 0);
+  const totalTraysCount = effectiveItems.reduce((s, i) => s + (Number(i.trays) || 0), 0);
+  const totalKhulayCount = effectiveItems.reduce((s, i) => s + (Number(i.khulayAnday) || 0), 0);
+  const totalLooseCount = effectiveItems.reduce((s, i) => s + (Number(i.looseEggs) || 0), 0);
+  const totalGrossEggs = effectiveItems.reduce((s, i) => s + (Number(i.grossEggs) || 0), 0);
+  const totalBrokenCount = effectiveItems.reduce((s, i) => s + (Number(i.brokenEggs) || 0), 0);
+  const totalNetEggs = effectiveItems.reduce((s, i) => s + (Number(i.netEggs) || 0), 0);
+  const grossBill = effectiveItems.reduce((s, i) => s + (Number(i.amount) || 0), 0);
+
   // Per business rule: Broken eggs are recorded for warehouse stock tracking, but NOT deducted from customer bill
   const brokenDeduction = 0;
   const totalBill = grossBill;
@@ -324,24 +358,87 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
   const previousUdhaarTotal = pendingUdhaar.hasPending ? pendingUdhaar.total : 0;
   const grandTotal = totalBill + previousUdhaarTotal;
 
-  // Per-category available stock check
+  // Per-category available stock check across ALL effectiveItems
   const categoryStockList = Array.isArray(stats?.categoryStock) ? stats.categoryStock : [];
+  const hasCategoryStockData = categoryStockList.length > 0;
   const selectedCatStock = categoryStockList.find(
     (c) => c.category?.toLowerCase() === (form.category || "").toLowerCase()
   );
-  const hasCategoryStockData = categoryStockList.length > 0;
-  const availableCategoryEggs = selectedCatStock ? Number(selectedCatStock.availableEggs) || 0 : 0;
-  const isOutOfStock = hasCategoryStockData && form.category && grossEggs > availableCategoryEggs;
+  const alreadyInCartForSelectedCat = billItems
+    .filter((i) => i.category?.toLowerCase() === (form.category || "").toLowerCase())
+    .reduce((s, i) => s + (Number(i.grossEggs) || 0), 0);
+  const rawAvailableCategoryEggs = selectedCatStock ? Number(selectedCatStock.availableEggs) || 0 : 0;
+  const availableCategoryEggs = Math.max(0, rawAvailableCategoryEggs - alreadyInCartForSelectedCat);
+
+  const requestedEggsByCat = {};
+  for (const it of effectiveItems) {
+    if (!it.category) continue;
+    requestedEggsByCat[it.category] = (requestedEggsByCat[it.category] || 0) + (Number(it.grossEggs) || 0);
+  }
+  const outOfStockCatEntry = hasCategoryStockData
+    ? Object.entries(requestedEggsByCat).find(([catName, reqEggs]) => {
+        const info = categoryStockList.find(
+          (c) => c.category?.toLowerCase() === catName.toLowerCase()
+        );
+        const avail = info ? Number(info.availableEggs) || 0 : 0;
+        return reqEggs > avail;
+      })
+    : null;
+  const isOutOfStock = Boolean(outOfStockCatEntry);
+
+  const cartItemsTotal = billItems.reduce((s, i) => s + (Number(i.amount) || 0), 0);
 
   // Helper to recompute paidAmount when quantity/rate fields change
-  const getSyncedPaidAmount = (nextPetis, nextTrays, nextKhulay, nextRate, prevPaid) => {
+  const getSyncedPaidAmount = (nextPetis, nextTrays, nextKhulay, nextRate, prevPaid, customCartTotal = cartItemsTotal) => {
     const tAmount = Math.round((Number(nextTrays) || 0) * ((Number(nextRate) || 0) / 12));
     const kAmount = Math.round((Number(nextKhulay) || 0) * ((Number(nextRate) || 0) / EGGS_PER_PETI));
-    const saleTotal = Math.max(0, (Number(nextPetis) || 0) * (Number(nextRate) || 0) + tAmount + kAmount);
+    const editorTotal = Math.max(0, (Number(nextPetis) || 0) * (Number(nextRate) || 0) + tAmount + kAmount);
+    const saleTotal = customCartTotal + editorTotal;
     if (paymentPreset === "full") return String(saleTotal + previousUdhaarTotal);
     if (paymentPreset === "current") return String(saleTotal);
     if (paymentPreset === "credit") return "0";
     return prevPaid;
+  };
+
+  const handleAddItemToBill = () => {
+    if (petisCount === 0 && looseCount === 0) {
+      alert("Please enter Petis, Trays, or Khulay Anday before adding to bill.");
+      return;
+    }
+    if (hasCategoryStockData && form.category && grossEggs > availableCategoryEggs) {
+      alert(
+        `Insufficient stock for "${form.category}"! Remaining available: ${availableCategoryEggs.toLocaleString()} Eggs.`
+      );
+      return;
+    }
+    const nextCart = [...billItems, currentEditorItem];
+    const nextCartTotal = nextCart.reduce((s, i) => s + (Number(i.amount) || 0), 0);
+    setBillItems(nextCart);
+    setForm((prev) => ({
+      ...prev,
+      petis: "0",
+      trays: "",
+      khulayAnday: "",
+      brokenEggs: "",
+      paidAmount: getSyncedPaidAmount(0, 0, 0, prev.ratePerPeti, prev.paidAmount, nextCartTotal),
+    }));
+  };
+
+  const handleRemoveBillItem = (idx) => {
+    const nextCart = billItems.filter((_, i) => i !== idx);
+    const nextCartTotal = nextCart.reduce((s, i) => s + (Number(i.amount) || 0), 0);
+    setBillItems(nextCart);
+    setForm((prev) => ({
+      ...prev,
+      paidAmount: getSyncedPaidAmount(
+        prev.petis,
+        prev.trays,
+        prev.khulayAnday,
+        prev.ratePerPeti,
+        prev.paidAmount,
+        nextCartTotal
+      ),
+    }));
   };
 
   // Amount paid depends on preset or custom input
@@ -358,23 +455,16 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
 
   const updatePetis = (newPetis) => {
     const validPetis = Math.max(0, newPetis);
-    const newGross = validPetis * EGGS_PER_PETI + looseCount;
-    const newBroken = Math.min(newGross, Number(form.brokenEggs) || 0);
-    const newGrossBill = validPetis * petiRate + traysAmount;
-    const newTotal = newGrossBill;
-    const newGrandTotal = newTotal + previousUdhaarTotal;
-
     setForm((prev) => ({
       ...prev,
       petis: String(validPetis),
-      paidAmount:
-        paymentPreset === "full"
-          ? String(newGrandTotal)
-          : paymentPreset === "current"
-          ? String(newTotal)
-          : paymentPreset === "credit"
-          ? "0"
-          : prev.paidAmount,
+      paidAmount: getSyncedPaidAmount(
+        validPetis,
+        prev.trays,
+        prev.khulayAnday,
+        prev.ratePerPeti,
+        prev.paidAmount
+      ),
     }));
   };
 
@@ -413,25 +503,31 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
     }
   };
 
-  const handleSubmit = async (e) => {
+  const handleSubmit = (e) => {
     e.preventDefault();
     if (!form.shopName && !form.photoUrl) {
       alert("Please enter Shop Name OR snap a shop signboard photo!");
       return;
     }
 
-    if (petisCount === 0 && looseCount === 0) {
+    if (totalPetisCount === 0 && totalLooseCount === 0) {
       alert("Please enter at least 1 Peti or loose eggs.");
       return;
     }
 
     if (isOutOfStock) {
+      const [catName, reqEggs] = outOfStockCatEntry;
       alert(
-        `Insufficient stock for "${form.category}"! Available: ${availableCategoryEggs.toLocaleString()} Eggs, Requested: ${grossEggs.toLocaleString()} Eggs.`
+        `Insufficient stock for "${catName}"! Requested: ${reqEggs.toLocaleString()} Eggs.`
       );
       return;
     }
 
+    setShowConfirmModal(true);
+  };
+
+  const handleConfirmSaveOrder = async () => {
+    setShowConfirmModal(false);
     setIsSubmitting(true);
     try {
       // Serial numbers start from 0001
@@ -451,18 +547,19 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
         area: form.area || activeSalesman?.route || "Market Route",
         hasPhoto: !!form.photoUrl,
         photoUrl: form.photoUrl,
-        petis: petisCount,
-        trays: traysCount,
-        khulayAnday: khulayAndayCount,
-        looseEggs: looseCount,
-        category: form.category || "",
-        grossEggs: grossEggs,
-        brokenEggs: brokenCount, // Toote hue anday
-        netEggs: netEggs,
-        totalEggs: netEggs, // Billable net eggs
-        ratePerPeti: petiRate,
-        govtRatePerPeti: govtRate || petiRate,
-        ratePerEgg: singleEggRate.toFixed(2),
+        petis: totalPetisCount,
+        trays: totalTraysCount,
+        khulayAnday: totalKhulayCount,
+        looseEggs: totalLooseCount,
+        category: Array.from(new Set(effectiveItems.map((i) => i.category).filter(Boolean))).join(", "),
+        items: effectiveItems,
+        grossEggs: totalGrossEggs,
+        brokenEggs: totalBrokenCount, // Toote hue anday
+        netEggs: totalNetEggs,
+        totalEggs: totalNetEggs, // Billable net eggs
+        ratePerPeti: effectiveItems[0]?.ratePerPeti || petiRate,
+        govtRatePerPeti: effectiveItems[0]?.govtRatePerPeti || govtRate || petiRate,
+        ratePerEgg: (totalGrossEggs > 0 ? totalBill / totalGrossEggs : singleEggRate).toFixed(2),
         brokenDeduction: brokenDeduction,
         totalAmount: grandTotal,
         currentSaleAmount: totalBill,
@@ -506,6 +603,7 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
         paymentMode: "Cash",
         paidAmount: String(petiRate || 7300),
       });
+      setBillItems([]);
       setPaymentPreset("full");
       setSelectedCustomer(null);
       setShowSuggestions(false);
@@ -1257,7 +1355,7 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
             {/* Government Rate */}
             <div className="space-y-1">
               <label className="text-xs font-bold text-slate-600 block">
@@ -1278,8 +1376,42 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
               </span>
             </div>
 
-            {/* Given Rate / Deal Rate (Hisab kitab isi par hoga) */}
+            {/* Give Discount / Peti */}
             <div className="space-y-1">
+              <label className="text-xs font-bold text-amber-800 block">
+                Give Discount (Rs)
+              </label>
+              <input
+                type="number"
+                min="0"
+                placeholder="0"
+                value={govtRate > petiRate ? String(govtRate - petiRate) : ""}
+                onChange={(e) => {
+                  const disc = Math.max(0, Number(e.target.value) || 0);
+                  const newRate = Math.max(0, govtRate - disc);
+                  setForm((prev) => ({
+                    ...prev,
+                    ratePerPeti: String(newRate),
+                    paidAmount: getSyncedPaidAmount(
+                      prev.petis,
+                      prev.trays,
+                      prev.khulayAnday,
+                      newRate,
+                      prev.paidAmount
+                    ),
+                  }));
+                }}
+                className="w-full text-xs font-black text-amber-900 bg-amber-50/70 border border-amber-300 rounded-xl px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-amber-400 focus:bg-white"
+              />
+              <span className="text-[10px] text-amber-700 font-semibold block">
+                {govtRate > petiRate && petisCount > 0
+                  ? `Total: -Rs. ${((govtRate - petiRate) * petisCount).toLocaleString()}`
+                  : "Per peti discount"}
+              </span>
+            </div>
+
+            {/* Given Rate / Deal Rate (Hisab kitab isi par hoga) */}
+            <div className="space-y-1 col-span-2 sm:col-span-1">
               <label className="text-xs font-extrabold text-slate-950 block">
                 Given Rate (Rs) *
               </label>
@@ -1331,13 +1463,66 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
           </div>
         </div>
 
+        {/* Add Item to Bill Button (for multi-category bills) */}
+        <button
+          type="button"
+          onClick={handleAddItemToBill}
+          className="w-full py-2.5 px-3 rounded-xl bg-white hover:bg-amber-100 text-slate-900 border-2 border-dashed border-amber-400 font-black text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+        >
+          <span>+ Add Item to Bill (Aur Category / Item Shamil Karein)</span>
+        </button>
+
+        {/* Added Bill Items List */}
+        {billItems.length > 0 && (
+          <div className="bg-white p-3 rounded-2xl border border-slate-200 space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-black text-slate-900">
+                Bill Items ({billItems.length})
+              </span>
+              <span className="font-bold text-emerald-700">
+                Rs. {cartItemsTotal.toLocaleString()}
+              </span>
+            </div>
+            <div className="divide-y divide-slate-100">
+              {billItems.map((it, idx) => (
+                <div key={idx} className="py-2 flex items-center justify-between gap-2 text-xs">
+                  <div className="min-w-0">
+                    <span className="font-extrabold text-slate-900 block truncate">
+                      {it.category || "Item"}
+                    </span>
+                    <span className="text-[11px] text-slate-500">
+                      {it.petis > 0 ? `${it.petis}P` : ""}
+                      {it.trays > 0 ? `${it.petis > 0 ? " + " : ""}${it.trays}T` : ""}
+                      {it.khulayAnday > 0 ? `${it.petis > 0 || it.trays > 0 ? " + " : ""}${it.khulayAnday}E` : ""}
+                      {" "}• @ Rs. {Number(it.ratePerPeti).toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <strong className="text-slate-900 font-black">
+                      Rs. {Number(it.amount).toLocaleString()}
+                    </strong>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveBillItem(idx)}
+                      className="p-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 cursor-pointer"
+                      title="Remove item"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Live Calculation Summary Strip */}
         <div className="bg-slate-900 text-white p-4 rounded-2xl space-y-2 shadow-md">
           <div className="flex justify-between items-center text-xs text-slate-300">
-            <span>Total Eggs:</span>
+            <span>Total Eggs ({effectiveItems.length} {effectiveItems.length > 1 ? "Items" : "Item"}):</span>
             <span className="font-bold text-white">
-              {grossEggs.toLocaleString()} Eggs
-              {traysCount > 0 ? ` (${petisCount}P + ${traysCount}T)` : ` (${petisCount} Peti)`}
+              {totalGrossEggs.toLocaleString()} Eggs
+              {totalTraysCount > 0 ? ` (${totalPetisCount}P + ${totalTraysCount}T)` : ` (${totalPetisCount} Peti)`}
             </span>
           </div>
 
@@ -1543,6 +1728,83 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
         handleSelectCustomer(newCust);
       }}
     />
+
+    {/* Bill Confirmation Popup (Yes / No) */}
+    {showConfirmModal && (
+      <div
+        onClick={() => setShowConfirmModal(false)}
+        className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="bg-white w-full max-w-sm rounded-3xl shadow-2xl border border-slate-200 overflow-hidden"
+        >
+          <div className="bg-[#044E45] text-white p-4 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Receipt className="w-5 h-5 text-amber-400" />
+              <h3 className="font-extrabold text-base">Confirm Bill</h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowConfirmModal(false)}
+              className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="p-5 space-y-3 text-xs">
+            <p className="font-bold text-slate-700 text-sm">
+              Kya aap yeh bill save karna chahte hain?
+            </p>
+
+            <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Shop:</span>
+                <strong className="text-slate-900">{form.shopName || "Shop Photo Entry"}</strong>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Quantity:</span>
+                <strong className="text-slate-900">
+                  {totalPetisCount}P{totalTraysCount > 0 ? ` + ${totalTraysCount}T` : ""}{totalKhulayCount > 0 ? ` + ${totalKhulayCount}E` : ""} ({totalGrossEggs.toLocaleString()} Eggs)
+                </strong>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Grand Total:</span>
+                <strong className="text-slate-950 font-black">Rs. {grandTotal.toLocaleString()}</strong>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Cash Paid:</span>
+                <strong className="text-emerald-700 font-black">Rs. {paid.toLocaleString()}</strong>
+              </div>
+              <div className="flex justify-between pt-1 border-t border-slate-200">
+                <span className="text-slate-500 font-bold">Remaining Udhaar:</span>
+                <strong className={remainingBalance > 0 ? "text-red-600 font-black" : "text-emerald-700 font-black"}>
+                  Rs. {remainingBalance.toLocaleString()}
+                </strong>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowConfirmModal(false)}
+                className="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs cursor-pointer"
+              >
+                No (Edit)
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmSaveOrder}
+                className="py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-md cursor-pointer"
+              >
+                Yes, Save Bill
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    )}
   </>
   );
 }

@@ -59,6 +59,7 @@ export async function GET(req, { params }) {
       trays: order.trays || 0,
       looseEggs: order.looseEggs || 0,
       category: order.category || "",
+      items: Array.isArray(order.items) ? order.items : [],
       grossEggs,
       brokenEggs,
       netEggs,

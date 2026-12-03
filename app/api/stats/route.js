@@ -133,49 +133,47 @@ export async function GET(req) {
     const availableEggs = Math.max(0, totalInwardEggs - totalOutwardEggs);
     const availablePetis = Math.floor(availableEggs / EGGS_PER_PETI);
 
-    // 2b. Per-Category Stock Breakdown
-    const [stockByCatAgg, orderByCatAgg, adminDoc] = await Promise.all([
-      StockInward.aggregate([
-        {
-          $group: {
-            _id: {
-              $cond: [
-                { $gt: [{ $strLenCP: { $ifNull: ["$category", ""] } }, 0] },
-                "$category",
-                "$grade",
-              ],
-            },
-            inwardEggs: { $sum: "$netEggs" },
-          },
-        },
-      ]),
-      Order.aggregate([
-        {
-          $match: {
-            category: { $exists: true, $ne: "" },
-          },
-        },
-        {
-          $group: {
-            _id: "$category",
-            outwardEggs: { $sum: "$grossEggs" },
-          },
-        },
-      ]),
+    // 2b. Per-Category Stock Breakdown (supports both multi-item and legacy single-category records)
+    const [allStocksForCat, catOrders, adminDoc] = await Promise.all([
+      StockInward.find().select("category grade netEggs items").lean(),
+      Order.find({
+        $or: [
+          { "items.0": { $exists: true } },
+          { category: { $exists: true, $ne: "" } },
+        ],
+      })
+        .select("category grossEggs items")
+        .lean(),
       User.findOne({ role: "admin" }).select("eggCategories").lean(),
     ]);
 
     const inwardCatMap = {};
-    for (const row of stockByCatAgg) {
-      const catName = (row._id || "Flore").trim();
-      inwardCatMap[catName] = (inwardCatMap[catName] || 0) + (row.inwardEggs || 0);
+    for (const stk of allStocksForCat) {
+      if (Array.isArray(stk.items) && stk.items.length > 0) {
+        for (const it of stk.items) {
+          const catName = (it.category || stk.category || stk.grade || "Flore").trim();
+          inwardCatMap[catName] = (inwardCatMap[catName] || 0) + (Number(it.netEggs) || 0);
+        }
+      } else {
+        const catName = (stk.category || stk.grade || "Flore").trim();
+        inwardCatMap[catName] = (inwardCatMap[catName] || 0) + (Number(stk.netEggs) || 0);
+      }
     }
 
     const outwardCatMap = {};
-    for (const row of orderByCatAgg) {
-      const catName = (row._id || "").trim();
-      if (catName) {
-        outwardCatMap[catName] = (outwardCatMap[catName] || 0) + (row.outwardEggs || 0);
+    for (const ord of catOrders) {
+      if (Array.isArray(ord.items) && ord.items.length > 0) {
+        for (const it of ord.items) {
+          const cName = (it.category || "").trim();
+          if (cName) {
+            outwardCatMap[cName] = (outwardCatMap[cName] || 0) + (Number(it.grossEggs) || 0);
+          }
+        }
+      } else {
+        const cName = (ord.category || "").trim();
+        if (cName) {
+          outwardCatMap[cName] = (outwardCatMap[cName] || 0) + (Number(ord.grossEggs) || 0);
+        }
       }
     }
 

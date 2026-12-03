@@ -63,6 +63,21 @@ const OrderSchema = new mongoose.Schema(
       trim: true,
       default: "",
     },
+    items: [
+      {
+        category: { type: String, trim: true, default: "" },
+        petis: { type: Number, default: 0 },
+        trays: { type: Number, default: 0 },
+        khulayAnday: { type: Number, default: 0 },
+        looseEggs: { type: Number, default: 0 },
+        grossEggs: { type: Number, default: 0 },
+        brokenEggs: { type: Number, default: 0 },
+        netEggs: { type: Number, default: 0 },
+        govtRatePerPeti: { type: Number, default: 0 },
+        ratePerPeti: { type: Number, default: 0 },
+        amount: { type: Number, default: 0 },
+      },
+    ],
     grossEggs: {
       type: Number,
       required: true,

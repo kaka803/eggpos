@@ -458,9 +458,22 @@ export default function StockInwardView({ onOpenAddStock, onEditStock }) {
                           <span className="text-[11px] text-slate-500">{stock.phone}</span>
                         </td>
                         <td className="py-3.5 px-4">
-                          <span className="inline-block text-[10px] font-black px-2 py-0.5 rounded-md bg-teal-50 text-teal-800 border border-teal-200 mb-1">
-                            {categoryLabel}
-                          </span>
+                          {Array.isArray(stock.items) && stock.items.length > 1 ? (
+                            <div className="flex flex-wrap gap-1 mb-1">
+                              {stock.items.map((it, idx) => (
+                                <span
+                                  key={idx}
+                                  className="inline-block text-[10px] font-black px-2 py-0.5 rounded-md bg-teal-50 text-teal-800 border border-teal-200"
+                                >
+                                  {it.category} ({it.petis > 0 ? `${it.petis}P` : ""}{it.trays > 0 ? `${it.petis > 0 ? "+" : ""}${it.trays}T` : ""})
+                                </span>
+                              ))}
+                            </div>
+                          ) : (
+                            <span className="inline-block text-[10px] font-black px-2 py-0.5 rounded-md bg-teal-50 text-teal-800 border border-teal-200 mb-1">
+                              {categoryLabel}
+                            </span>
+                          )}
                           <div className="font-extrabold text-slate-900">
                             {stock.petis > 0 ? `${stock.petis} Petis` : ""}
                             {stock.petis > 0 && stock.trays > 0 ? " + " : ""}

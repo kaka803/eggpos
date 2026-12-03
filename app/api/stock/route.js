@@ -45,6 +45,7 @@ function formatStockRecord(r) {
     vehicleNo: r.vehicleNo,
     category: r.category || r.grade || "Flore",
     grade: r.grade || r.category || "Grade-A White (Large)",
+    items: Array.isArray(r.items) ? r.items : [],
     date: r.date,
     time: r.time,
     status: "Received in Warehouse",
@@ -83,16 +84,51 @@ export async function POST(req) {
     const count = await StockInward.countDocuments();
     const batchId = `STK-${String(count + 1).padStart(4, "0")}`;
 
-    const petis = Number(data.petis) || 0;
-    const trays = Number(data.trays) || 0;
-    const ratePerPeti = Number(data.ratePerPeti) || 0;
-    const grossEggs = petis * EGGS_PER_PETI + trays * EGGS_PER_TRAY;
-    const brokenEggs = Math.min(grossEggs, Number(data.brokenEggs) || 0);
-    const netEggs = grossEggs - brokenEggs;
-    const singleEggRate = ratePerPeti / EGGS_PER_PETI;
-    const brokenDeduction = Math.round(brokenEggs * singleEggRate);
-    const grossCost = petis * ratePerPeti + Math.round(trays * (ratePerPeti / 12));
-    const totalCost = Math.max(0, grossCost - brokenDeduction);
+    const rawItems =
+      Array.isArray(data.items) && data.items.length > 0
+        ? data.items
+        : [
+            {
+              category: data.category || data.grade || "Flore",
+              petis: data.petis,
+              trays: data.trays,
+              brokenEggs: data.brokenEggs,
+              ratePerPeti: data.ratePerPeti,
+            },
+          ];
+
+    const normalizedItems = rawItems.map((it) => {
+      const iPetis = Number(it.petis) || 0;
+      const iTrays = Number(it.trays) || 0;
+      const iRate = Number(it.ratePerPeti) || 0;
+      const iGross = iPetis * EGGS_PER_PETI + iTrays * EGGS_PER_TRAY;
+      const iBroken = Math.min(iGross, Number(it.brokenEggs) || 0);
+      const iNet = Math.max(0, iGross - iBroken);
+      const iSingleRate = iRate / EGGS_PER_PETI;
+      const iBrokenDed = Math.round(iBroken * iSingleRate);
+      const iGrossCost = iPetis * iRate + Math.round(iTrays * (iRate / 12));
+      const iTotalCost = Math.max(0, iGrossCost - iBrokenDed);
+      return {
+        category: (it.category || data.category || data.grade || "Flore").trim(),
+        petis: iPetis,
+        trays: iTrays,
+        grossEggs: iGross,
+        brokenEggs: iBroken,
+        netEggs: iNet,
+        ratePerPeti: iRate,
+        brokenDeduction: iBrokenDed,
+        totalCost: iTotalCost,
+      };
+    });
+
+    const petis = normalizedItems.reduce((s, i) => s + i.petis, 0);
+    const trays = normalizedItems.reduce((s, i) => s + i.trays, 0);
+    const grossEggs = normalizedItems.reduce((s, i) => s + i.grossEggs, 0);
+    const brokenEggs = normalizedItems.reduce((s, i) => s + i.brokenEggs, 0);
+    const netEggs = normalizedItems.reduce((s, i) => s + i.netEggs, 0);
+    const brokenDeduction = normalizedItems.reduce((s, i) => s + i.brokenDeduction, 0);
+    const totalCost = normalizedItems.reduce((s, i) => s + i.totalCost, 0);
+    const ratePerPeti = normalizedItems[0]?.ratePerPeti || Number(data.ratePerPeti) || 0;
 
     const rawPaid = data.paidAmount !== undefined && data.paidAmount !== "" ? Number(data.paidAmount) : totalCost;
     const paidAmount = Math.min(totalCost, Math.max(0, Number.isFinite(rawPaid) ? rawPaid : 0));
@@ -113,7 +149,8 @@ export async function POST(req) {
           ]
         : [];
 
-    const categoryName = data.category || data.grade || "Flore";
+    const uniqueCats = Array.from(new Set(normalizedItems.map((i) => i.category).filter(Boolean)));
+    const categoryName = uniqueCats.join(", ") || "Flore";
 
     const newRecord = await StockInward.create({
       batchId,
@@ -134,6 +171,7 @@ export async function POST(req) {
       vehicleNo: data.vehicleNo || "TK-Commercial",
       category: categoryName,
       grade: categoryName,
+      items: normalizedItems,
       date: todayDate,
       time: nowTime,
     });
@@ -160,16 +198,51 @@ export async function PUT(req) {
       );
     }
 
-    const petis = Number(data.petis) || 0;
-    const trays = Number(data.trays) || 0;
-    const ratePerPeti = Number(data.ratePerPeti) || 0;
-    const grossEggs = petis * EGGS_PER_PETI + trays * EGGS_PER_TRAY;
-    const brokenEggs = Math.min(grossEggs, Number(data.brokenEggs) || 0);
-    const netEggs = grossEggs - brokenEggs;
-    const singleEggRate = ratePerPeti / EGGS_PER_PETI;
-    const brokenDeduction = Math.round(brokenEggs * singleEggRate);
-    const grossCost = petis * ratePerPeti + Math.round(trays * (ratePerPeti / 12));
-    const totalCost = Math.max(0, grossCost - brokenDeduction);
+    const rawItems =
+      Array.isArray(data.items) && data.items.length > 0
+        ? data.items
+        : [
+            {
+              category: data.category || data.grade || "Flore",
+              petis: data.petis,
+              trays: data.trays,
+              brokenEggs: data.brokenEggs,
+              ratePerPeti: data.ratePerPeti,
+            },
+          ];
+
+    const normalizedItems = rawItems.map((it) => {
+      const iPetis = Number(it.petis) || 0;
+      const iTrays = Number(it.trays) || 0;
+      const iRate = Number(it.ratePerPeti) || 0;
+      const iGross = iPetis * EGGS_PER_PETI + iTrays * EGGS_PER_TRAY;
+      const iBroken = Math.min(iGross, Number(it.brokenEggs) || 0);
+      const iNet = Math.max(0, iGross - iBroken);
+      const iSingleRate = iRate / EGGS_PER_PETI;
+      const iBrokenDed = Math.round(iBroken * iSingleRate);
+      const iGrossCost = iPetis * iRate + Math.round(iTrays * (iRate / 12));
+      const iTotalCost = Math.max(0, iGrossCost - iBrokenDed);
+      return {
+        category: (it.category || data.category || data.grade || "Flore").trim(),
+        petis: iPetis,
+        trays: iTrays,
+        grossEggs: iGross,
+        brokenEggs: iBroken,
+        netEggs: iNet,
+        ratePerPeti: iRate,
+        brokenDeduction: iBrokenDed,
+        totalCost: iTotalCost,
+      };
+    });
+
+    const petis = normalizedItems.reduce((s, i) => s + i.petis, 0);
+    const trays = normalizedItems.reduce((s, i) => s + i.trays, 0);
+    const grossEggs = normalizedItems.reduce((s, i) => s + i.grossEggs, 0);
+    const brokenEggs = normalizedItems.reduce((s, i) => s + i.brokenEggs, 0);
+    const netEggs = normalizedItems.reduce((s, i) => s + i.netEggs, 0);
+    const brokenDeduction = normalizedItems.reduce((s, i) => s + i.brokenDeduction, 0);
+    const totalCost = normalizedItems.reduce((s, i) => s + i.totalCost, 0);
+    const ratePerPeti = normalizedItems[0]?.ratePerPeti || Number(data.ratePerPeti) || 0;
 
     const query = data._id ? { _id: data._id } : { batchId: data.id };
     const existing = await StockInward.findOne(query);
@@ -189,7 +262,8 @@ export async function PUT(req) {
     const paidAmount = Math.min(totalCost, Math.max(0, Number.isFinite(rawPaid) ? rawPaid : 0));
     const remainingBalance = Math.max(0, totalCost - paidAmount);
     const paymentStatus = remainingBalance <= 0 ? "Paid" : paidAmount === 0 ? "Unpaid" : "Partial";
-    const categoryName = data.category || data.grade || existing.category || "Flore";
+    const uniqueCats = Array.from(new Set(normalizedItems.map((i) => i.category).filter(Boolean)));
+    const categoryName = uniqueCats.join(", ") || existing.category || "Flore";
 
     existing.supplier = data.supplier;
     existing.phone = data.phone;
@@ -207,6 +281,7 @@ export async function PUT(req) {
     existing.vehicleNo = data.vehicleNo;
     existing.category = categoryName;
     existing.grade = categoryName;
+    existing.items = normalizedItems;
 
     await existing.save();
 
