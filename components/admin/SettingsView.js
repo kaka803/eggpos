@@ -54,6 +54,7 @@ export default function SettingsView() {
     godamPhone: "",
     godamCity: "",
     eggsPetiSize: "360",
+    defaultGovtRate: "7600",
   });
 
   // Admin Profile
@@ -113,6 +114,7 @@ export default function SettingsView() {
             godamPhone: s.godamPhone || "",
             godamCity: s.godamCity || "",
             eggsPetiSize: String(s.eggsPetiSize || 360),
+            defaultGovtRate: String(s.defaultGovtRate || 7600),
           });
           setProfileForm({
             name: s.name || "",
@@ -148,6 +150,7 @@ export default function SettingsView() {
           godamPhone: godamForm.godamPhone,
           godamCity: godamForm.godamCity,
           eggsPetiSize: Number(godamForm.eggsPetiSize) || 360,
+          defaultGovtRate: Math.max(0, Number(godamForm.defaultGovtRate) || 0),
         }),
       });
       const data = await res.json();
@@ -159,6 +162,7 @@ export default function SettingsView() {
           godamPhone: godamForm.godamPhone,
           godamCity: godamForm.godamCity,
           eggsPetiSize: Number(godamForm.eggsPetiSize) || 360,
+          defaultGovtRate: Math.max(0, Number(godamForm.defaultGovtRate) || 0),
         };
         if (setSettings) {
           setSettings((prev) => {
@@ -626,26 +630,48 @@ export default function SettingsView() {
               />
             </div>
 
-            {/* Peti Size */}
-            <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-1.5">
-              <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                <Package className="w-3.5 h-3.5 text-amber-600" />
-                Eggs per Peti (1 Peti = ? Andey)
-              </label>
-              <input
-                type="number"
-                min="1"
-                max="1000"
-                placeholder="360"
-                value={godamForm.eggsPetiSize}
-                onChange={(e) => setGodamForm({ ...godamForm, eggsPetiSize: e.target.value })}
-                onBlur={(e) => { if (!e.target.value) setGodamForm((p) => ({ ...p, eggsPetiSize: "360" })); }}
-                className="w-32 text-sm font-extrabold bg-white border border-amber-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-amber-400 text-slate-900"
-              />
-              <p className="text-[11px] text-amber-700 flex items-center gap-1">
-                <Info className="w-3 h-3" />
-                Currently system-wide default is 360. Changing this affects all calculations.
-              </p>
+            {/* Peti Size & Default Government Rate */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-1.5">
+                <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                  <Package className="w-3.5 h-3.5 text-amber-600" />
+                  Eggs per Peti (1 Peti = ? Andey)
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max="1000"
+                  placeholder="360"
+                  value={godamForm.eggsPetiSize}
+                  onChange={(e) => setGodamForm({ ...godamForm, eggsPetiSize: e.target.value })}
+                  onBlur={(e) => { if (!e.target.value) setGodamForm((p) => ({ ...p, eggsPetiSize: "360" })); }}
+                  className="w-32 text-sm font-extrabold bg-white border border-amber-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-amber-400 text-slate-900"
+                />
+                <p className="text-[11px] text-amber-700 flex items-center gap-1">
+                  <Info className="w-3 h-3" />
+                  System default is 360 eggs/peti.
+                </p>
+              </div>
+
+              <div className="bg-teal-50/70 border border-teal-200 rounded-2xl p-4 space-y-1.5">
+                <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                  <Layers className="w-3.5 h-3.5 text-teal-700" />
+                  Default Govt Rate / Peti (Rs)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  placeholder="7600"
+                  value={godamForm.defaultGovtRate}
+                  onChange={(e) => setGodamForm({ ...godamForm, defaultGovtRate: e.target.value })}
+                  onBlur={(e) => { if (!e.target.value) setGodamForm((p) => ({ ...p, defaultGovtRate: "7600" })); }}
+                  className="w-40 text-sm font-extrabold bg-white border border-teal-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-teal-600 text-slate-900"
+                />
+                <p className="text-[11px] text-teal-800 flex items-center gap-1">
+                  <Info className="w-3 h-3" />
+                  Auto-fills as Government Rate on Salesman billing page.
+                </p>
+              </div>
             </div>
           </div>
 

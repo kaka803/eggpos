@@ -112,6 +112,7 @@ export function AppProvider({ children }) {
       godamPhone: "",
       godamCity: "",
       eggsPetiSize: 360,
+      defaultGovtRate: 7600,
       eggCategories: [
         { name: "Flore", pricePerPeti: 6000 },
         { name: "Grade-A White (Large)", pricePerPeti: 7100 },
@@ -134,6 +135,7 @@ export function AppProvider({ children }) {
             godamPhone: s.godamPhone || "",
             godamCity: s.godamCity || "",
             eggsPetiSize: Number(s.eggsPetiSize) || 360,
+            defaultGovtRate: Number(s.defaultGovtRate) || 7600,
             eggCategories: Array.isArray(s.eggCategories) ? s.eggCategories : [],
           };
           setSettings(sanitized);

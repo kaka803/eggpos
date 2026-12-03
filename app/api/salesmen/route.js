@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
 import Order from "@/models/Order";
+import SalesmanStockLog from "@/models/SalesmanStockLog";
 
 import { healSettledOrders } from "@/lib/settlementHealer";
 
@@ -50,6 +51,31 @@ export async function GET() {
           0
         );
 
+        // Stock assigned vs returned vs sold all-time for this salesman
+        const [stockLogs, allTimeOrders] = await Promise.all([
+          SalesmanStockLog.find({ salesmanId: sm._id }).select("type eggs").lean(),
+          Order.find({
+            $or: [{ salesmanId: sm._id }, { salesmanName: sm.name }],
+          })
+            .select("grossEggs")
+            .lean(),
+        ]);
+
+        const assignedEggs = stockLogs
+          .filter((l) => l.type === "assign")
+          .reduce((s, l) => s + (Number(l.eggs) || 0), 0);
+        const returnedEggs = stockLogs
+          .filter((l) => l.type === "return")
+          .reduce((s, l) => s + (Number(l.eggs) || 0), 0);
+        const totalSoldGrossEggs = allTimeOrders.reduce(
+          (s, o) => s + (Number(o.grossEggs) || 0),
+          0
+        );
+        const withSalesmanEggs = Math.max(
+          0,
+          assignedEggs - returnedEggs - totalSoldGrossEggs
+        );
+
         return {
           id: sm._id.toString(),
           code: sm.code || sm.name.slice(0, 2).toUpperCase(),
@@ -64,6 +90,9 @@ export async function GET() {
           todaySoldEggs,
           cashCollected,
           pendingUdhaar,
+          assignedEggs,
+          returnedEggs,
+          withSalesmanEggs,
           status: todayOrders.length > 0 ? "On Route" : "Active",
         };
       })
@@ -139,6 +168,71 @@ export async function POST(req) {
     });
   } catch (error) {
     console.error("POST Salesman Error:", error);
+    return NextResponse.json(
+      { success: false, error: error.message },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PUT(req) {
+  try {
+    const data = await req.json();
+    const conn = await connectDB();
+
+    if (!conn) {
+      return NextResponse.json(
+        { success: false, error: "Database not connected." },
+        { status: 503 }
+      );
+    }
+
+    const id = data.id || data._id;
+    if (!id) {
+      return NextResponse.json(
+        { success: false, error: "Salesman ID is required." },
+        { status: 400 }
+      );
+    }
+
+    const updateFields = {};
+    if (data.name !== undefined) updateFields.name = String(data.name).trim();
+    if (data.phone !== undefined) updateFields.phone = String(data.phone).trim();
+    if (data.route !== undefined) updateFields.route = String(data.route).trim();
+    if (data.vehicle !== undefined) updateFields.vehicle = String(data.vehicle).trim();
+    if (data.dailyTargetPetis !== undefined) {
+      updateFields.dailyTargetPetis = Math.max(1, Number(data.dailyTargetPetis) || 30);
+    }
+
+    const updated = await User.findByIdAndUpdate(
+      id,
+      { $set: updateFields },
+      { new: true }
+    ).lean();
+
+    if (!updated) {
+      return NextResponse.json(
+        { success: false, error: "Salesman not found." },
+        { status: 404 }
+      );
+    }
+
+    return NextResponse.json({
+      success: true,
+      salesman: {
+        id: updated._id.toString(),
+        code: updated.code,
+        name: updated.name,
+        phone: updated.phone,
+        username: updated.username,
+        password: updated.password,
+        route: updated.route,
+        vehicle: updated.vehicle,
+        dailyTargetPetis: updated.dailyTargetPetis,
+      },
+    });
+  } catch (error) {
+    console.error("PUT Salesman Error:", error);
     return NextResponse.json(
       { success: false, error: error.message },
       { status: 500 }

@@ -24,21 +24,162 @@ import {
   Truck,
   CheckCircle2,
   History,
-  Layers
+  Layers,
+  Package,
+  ArrowDownLeft,
+  ArrowUpRight,
+  X
 } from "lucide-react";
 
 export default function SalesmenView({ onOpenAddSalesman, onSelectReport }) {
   const {
     salesmen,
     isSalesmenLoading,
+    fetchSalesmen,
     customers,
     isCustomersLoading,
     fetchCustomers,
     fetchOrders,
     fetchStats,
+    settings,
+    EGGS_PER_PETI,
   } = useApp();
 
   const [customerToDelete, setCustomerToDelete] = useState(null);
+
+  // Edit Salesman & Target Modal state
+  const [editingSalesman, setEditingSalesman] = useState(null);
+  const [smEditForm, setSmEditForm] = useState({
+    name: "",
+    phone: "",
+    route: "",
+    vehicle: "",
+    dailyTargetPetis: "30",
+  });
+  const [isSavingSalesman, setIsSavingSalesman] = useState(false);
+
+  // Assign / Return Stock Modal state
+  const [stockModalSalesman, setStockModalSalesman] = useState(null);
+  const [stockActionType, setStockActionType] = useState("assign"); // 'assign' | 'return'
+  const [stockForm, setStockForm] = useState({
+    category: "",
+    petis: "",
+    trays: "",
+    note: "",
+  });
+  const [salesmanStockLogs, setSalesmanStockLogs] = useState([]);
+  const [isLoadingStockLogs, setIsLoadingStockLogs] = useState(false);
+  const [isSavingStockLog, setIsSavingStockLog] = useState(false);
+
+  const handleOpenEditSalesman = (sm) => {
+    setEditingSalesman(sm);
+    setSmEditForm({
+      name: sm.name || "",
+      phone: sm.phone || "",
+      route: sm.route || "",
+      vehicle: sm.vehicle || "",
+      dailyTargetPetis: String(sm.dailyTargetPetis || 30),
+    });
+  };
+
+  const handleSaveSalesmanEdit = async (e) => {
+    e.preventDefault();
+    if (!editingSalesman) return;
+    setIsSavingSalesman(true);
+    try {
+      const res = await fetch("/api/salesmen", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: editingSalesman.id || editingSalesman._id,
+          name: smEditForm.name,
+          phone: smEditForm.phone,
+          route: smEditForm.route,
+          vehicle: smEditForm.vehicle,
+          dailyTargetPetis: Number(smEditForm.dailyTargetPetis) || 30,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        alert(data.error || "Failed to update salesman.");
+        return;
+      }
+      setEditingSalesman(null);
+      if (fetchSalesmen) await fetchSalesmen();
+    } catch (err) {
+      alert("Network error updating salesman.");
+    } finally {
+      setIsSavingSalesman(false);
+    }
+  };
+
+  const loadSalesmanStockLogs = async (smId) => {
+    setIsLoadingStockLogs(true);
+    try {
+      const res = await fetch(`/api/salesman-stock?salesmanId=${encodeURIComponent(smId)}`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success) setSalesmanStockLogs(data.logs || []);
+      }
+    } catch (err) {
+      console.error("Failed to load salesman stock logs:", err);
+    } finally {
+      setIsLoadingStockLogs(false);
+    }
+  };
+
+  const handleOpenStockModal = (sm, initialType = "assign") => {
+    const defaultCat = settings?.eggCategories?.[0]?.name || "Flore";
+    setStockModalSalesman(sm);
+    setStockActionType(initialType);
+    setStockForm({
+      category: defaultCat,
+      petis: "",
+      trays: "",
+      note: "",
+    });
+    loadSalesmanStockLogs(sm.id || sm._id);
+  };
+
+  const handleSubmitStockLog = async (e) => {
+    e.preventDefault();
+    if (!stockModalSalesman) return;
+    const p = Number(stockForm.petis) || 0;
+    const t = Number(stockForm.trays) || 0;
+    if (p <= 0 && t <= 0) {
+      alert("Please enter at least 1 Peti or 1 Tray.");
+      return;
+    }
+    setIsSavingStockLog(true);
+    try {
+      const res = await fetch("/api/salesman-stock", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          salesmanId: stockModalSalesman.id || stockModalSalesman._id,
+          type: stockActionType,
+          category: stockForm.category,
+          petis: p,
+          trays: t,
+          note: stockForm.note.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        alert(data.error || "Failed to save stock record.");
+        return;
+      }
+      if (data.log) {
+        setSalesmanStockLogs((prev) => [data.log, ...prev]);
+      }
+      setStockForm((prev) => ({ ...prev, petis: "", trays: "", note: "" }));
+      if (fetchSalesmen) await fetchSalesmen();
+    } catch (err) {
+      alert("Network error saving stock log.");
+    } finally {
+      setIsSavingStockLog(false);
+    }
+  };
 
   // Sub-tab: 'salesmen' | 'customers'
   const [subTab, setSubTab] = useState("salesmen");
@@ -247,9 +388,19 @@ export default function SalesmenView({ onOpenAddSalesman, onSelectReport }) {
                           </p>
                         </div>
                       </div>
-                      <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-teal-50 text-teal-800 border border-teal-200/50">
-                        {sm.status}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-teal-50 text-teal-800 border border-teal-200/50">
+                          {sm.status}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEditSalesman(sm)}
+                          className="p-1.5 rounded-xl bg-slate-100 hover:bg-amber-100 text-slate-600 hover:text-amber-900 transition-colors cursor-pointer"
+                          title="Edit Salesman & Daily Target"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
 
                     {/* Credentials & Details Box */}
@@ -297,25 +448,67 @@ export default function SalesmenView({ onOpenAddSalesman, onSelectReport }) {
                         />
                       </div>
                     </div>
+                    {/* Assigned Stock Summary */}
+                    <div className="mt-3 p-2.5 rounded-xl bg-amber-50/70 border border-amber-200/80 grid grid-cols-3 gap-2 text-center text-[11px]">
+                      <div>
+                        <span className="text-slate-500 block text-[10px] font-bold">Assigned</span>
+                        <strong className="text-slate-900 font-black">
+                          {Math.floor((Number(sm.assignedEggs) || 0) / (EGGS_PER_PETI || 360))}P
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block text-[10px] font-bold">Returned</span>
+                        <strong className="text-amber-800 font-black">
+                          {Math.floor((Number(sm.returnedEggs) || 0) / (EGGS_PER_PETI || 360))}P
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block text-[10px] font-bold">With Salesman</span>
+                        <strong className="text-teal-800 font-black">
+                          {Math.floor((Number(sm.withSalesmanEggs) || 0) / (EGGS_PER_PETI || 360))}P
+                        </strong>
+                      </div>
+                    </div>
                   </div>
 
                   {/* Actions */}
-                  <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between">
-                    <button
-                      onClick={() => onSelectReport(sm.id || sm._id)}
-                      className="text-xs font-bold text-teal-800 hover:text-teal-950 flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-50 border border-teal-200 cursor-pointer"
-                    >
-                      <FileText className="w-3.5 h-3.5" />
-                      <span>View Sales Report & Khata</span>
-                    </button>
+                  <div className="mt-4 pt-3 border-t border-slate-100 space-y-2">
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenStockModal(sm, "assign")}
+                        className="px-2.5 py-1.5 rounded-xl bg-[#044E45] hover:bg-[#033c35] text-white text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                        <span>Assign Stock</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenStockModal(sm, "return")}
+                        className="px-2.5 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <ArrowDownLeft className="w-3.5 h-3.5" />
+                        <span>Return Stock</span>
+                      </button>
+                    </div>
 
-                    <a
-                      href={`tel:${sm.phone}`}
-                      className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold hover:bg-slate-200 flex items-center gap-1.5 transition-colors"
-                    >
-                      <Phone className="w-3.5 h-3.5 text-slate-500" />
-                      <span>Call Salesman</span>
-                    </a>
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        onClick={() => onSelectReport(sm.id || sm._id)}
+                        className="text-xs font-bold text-teal-800 hover:text-teal-950 flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-50 border border-teal-200 cursor-pointer"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        <span>Sales Report &amp; Khata</span>
+                      </button>
+
+                      <a
+                        href={`tel:${sm.phone}`}
+                        className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold hover:bg-slate-200 flex items-center gap-1.5 transition-colors"
+                      >
+                        <Phone className="w-3.5 h-3.5 text-slate-500" />
+                        <span>Call</span>
+                      </a>
+                    </div>
                   </div>
                 </div>
               ))}
@@ -634,6 +827,304 @@ export default function SalesmenView({ onOpenAddSalesman, onSelectReport }) {
         description={`Are you sure you want to delete ${customerToDelete?.shopName || "this customer"} (${customerToDelete?.phone || ""})?`}
         cascadeWarning="Connected Records: All Orders/Bills and Recovery records linked to this customer will also be permanently deleted."
       />
+
+      {/* Edit Salesman & Daily Target Modal */}
+      {editingSalesman && (
+        <div
+          onClick={() => setEditingSalesman(null)}
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 overflow-hidden"
+          >
+            <div className="bg-slate-900 text-white p-5 flex items-center justify-between">
+              <div>
+                <h3 className="font-extrabold text-base">Edit Salesman &amp; Target</h3>
+                <p className="text-xs text-slate-400">{editingSalesman.name}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingSalesman(null)}
+                className="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveSalesmanEdit} className="p-5 space-y-3 text-xs">
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Daily Target (Petis) *</label>
+                <input
+                  type="number"
+                  required
+                  min="1"
+                  value={smEditForm.dailyTargetPetis}
+                  onChange={(e) => setSmEditForm({ ...smEditForm, dailyTargetPetis: e.target.value })}
+                  className="w-full bg-amber-50 border-2 border-amber-400 rounded-xl px-3.5 py-2.5 text-sm font-black text-slate-950 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={smEditForm.name}
+                    onChange={(e) => setSmEditForm({ ...smEditForm, name: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Phone</label>
+                  <input
+                    type="tel"
+                    value={smEditForm.phone}
+                    onChange={(e) => setSmEditForm({ ...smEditForm, phone: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Route</label>
+                  <input
+                    type="text"
+                    value={smEditForm.route}
+                    onChange={(e) => setSmEditForm({ ...smEditForm, route: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Vehicle</label>
+                  <input
+                    type="text"
+                    value={smEditForm.vehicle}
+                    onChange={(e) => setSmEditForm({ ...smEditForm, vehicle: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingSalesman(null)}
+                  className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingSalesman}
+                  className="px-5 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 font-black cursor-pointer disabled:opacity-60"
+                >
+                  {isSavingSalesman ? "Saving..." : "Save Changes"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Assign / Return Stock to Salesman Modal */}
+      {stockModalSalesman && (
+        <div
+          onClick={() => setStockModalSalesman(null)}
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200 overflow-hidden my-auto max-h-[90vh] flex flex-col"
+          >
+            <div className="bg-[#044E45] text-white p-5 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center font-bold">
+                  <Package className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-base">
+                    Salesman Stock ({stockModalSalesman.name})
+                  </h3>
+                  <p className="text-xs text-teal-200">
+                    Assign stock to salesman or record returned unsold stock
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStockModalSalesman(null)}
+                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-4 text-xs">
+              {/* Toggle Assign vs Return */}
+              <div className="grid grid-cols-2 p-1 bg-slate-100 rounded-xl font-bold">
+                <button
+                  type="button"
+                  onClick={() => setStockActionType("assign")}
+                  className={`py-2 rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                    stockActionType === "assign"
+                      ? "bg-[#044E45] text-white shadow-xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <ArrowUpRight className="w-4 h-4" />
+                  <span>Assign Stock (Dena)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStockActionType("return")}
+                  className={`py-2 rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                    stockActionType === "return"
+                      ? "bg-amber-400 text-slate-950 shadow-xs font-black"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <ArrowDownLeft className="w-4 h-4" />
+                  <span>Return Stock (Wapsi)</span>
+                </button>
+              </div>
+
+              <form onSubmit={handleSubmitStockLog} className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Egg Category</label>
+                  <select
+                    value={stockForm.category}
+                    onChange={(e) => setStockForm({ ...stockForm, category: e.target.value })}
+                    className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold text-slate-900"
+                  >
+                    {(settings?.eggCategories?.length > 0
+                      ? settings.eggCategories
+                      : [{ name: "Flore" }]
+                    ).map((c) => (
+                      <option key={c.name} value={c.name}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1">Petis (Boxes)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="e.g. 10"
+                      value={stockForm.petis}
+                      onChange={(e) => setStockForm({ ...stockForm, petis: e.target.value })}
+                      className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm font-black text-slate-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1">Trays (30 Eggs)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="0"
+                      value={stockForm.trays}
+                      onChange={(e) => setStockForm({ ...stockForm, trays: e.target.value })}
+                      className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm font-black text-slate-900"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Note (Optional)</label>
+                  <input
+                    type="text"
+                    placeholder={
+                      stockActionType === "assign"
+                        ? "e.g. Morning load / Extra 10 peti"
+                        : "e.g. Unsold stock returned to godam"
+                    }
+                    value={stockForm.note}
+                    onChange={(e) => setStockForm({ ...stockForm, note: e.target.value })}
+                    className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isSavingStockLog}
+                  className={`w-full py-2.5 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ${
+                    stockActionType === "assign"
+                      ? "bg-[#044E45] hover:bg-[#033c35] text-white"
+                      : "bg-amber-400 hover:bg-amber-500 text-slate-950"
+                  }`}
+                >
+                  {isSavingStockLog ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="w-4 h-4" />
+                  )}
+                  <span>
+                    {stockActionType === "assign" ? "Save Stock Assignment" : "Save Stock Return"}
+                  </span>
+                </button>
+              </form>
+
+              {/* History List */}
+              <div className="space-y-2">
+                <h4 className="font-extrabold text-slate-800 flex items-center gap-1.5">
+                  <History className="w-3.5 h-3.5 text-slate-500" />
+                  <span>Stock Assign &amp; Return History ({salesmanStockLogs.length})</span>
+                </h4>
+                {isLoadingStockLogs ? (
+                  <div className="py-6 text-center text-slate-400">
+                    <Loader2 className="w-5 h-5 animate-spin mx-auto" />
+                  </div>
+                ) : salesmanStockLogs.length === 0 ? (
+                  <p className="text-center text-slate-400 py-4 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+                    No stock assignments or returns recorded yet.
+                  </p>
+                ) : (
+                  <div className="max-h-52 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-xl">
+                    {salesmanStockLogs.map((log) => (
+                      <div key={log.id} className="p-2.5 bg-white flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
+                                log.type === "assign"
+                                  ? "bg-teal-100 text-teal-800"
+                                  : "bg-amber-100 text-amber-900"
+                              }`}
+                            >
+                              {log.type === "assign" ? "Assigned" : "Returned"}
+                            </span>
+                            <span className="font-bold text-slate-900">{log.category}</span>
+                            <span className="text-[10px] text-slate-400 font-mono">{log.logNo}</span>
+                          </div>
+                          <p className="text-[10px] text-slate-500 mt-0.5 truncate">
+                            {log.date} {log.time ? `• ${log.time}` : ""}
+                            {log.note ? ` — ${log.note}` : ""}
+                          </p>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <strong className="text-slate-900 font-black block">
+                            {log.petis > 0 ? `${log.petis}P` : ""}
+                            {log.trays > 0 ? `${log.petis > 0 ? " + " : ""}${log.trays}T` : ""}
+                          </strong>
+                          <span className="text-[10px] text-slate-500">
+                            {Number(log.eggs).toLocaleString()} Eggs
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

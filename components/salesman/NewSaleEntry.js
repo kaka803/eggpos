@@ -26,7 +26,7 @@ import {
 } from "lucide-react";
 import SalesmanNewCustomerModal from "./SalesmanNewCustomerModal";
 
-export default function NewSaleEntry({ activeSalesman, initialCustomer = null }) {
+export default function NewSaleEntry({ activeSalesman, initialCustomer = null, variant = "mobile" }) {
   const {
     addSaleOrder,
     openReceipt,
@@ -63,6 +63,8 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
   const [billItems, setBillItems] = useState([]); // Multi-category / multi-item cart list
   const [showConfirmModal, setShowConfirmModal] = useState(false);
 
+  const defaultGovt = String(Number(settings?.defaultGovtRate) || 7600);
+
   const [form, setForm] = useState({
     entryMode: "manual", // 'manual' | 'photo'
     shopName: "",
@@ -75,11 +77,35 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
     trays: "",        // 1 Tray = 30 eggs
     khulayAnday: "",  // individual loose eggs
     brokenEggs: "",   // empty string = 0 for math
-    govtRatePerPeti: "7600",
-    ratePerPeti: "7300",
+    govtRatePerPeti: defaultGovt,
+    discountPerPeti: "",
+    ratePerPeti: defaultGovt,
     paymentMode: "Cash",
-    paidAmount: "7300",
+    paidAmount: defaultGovt,
   });
+
+  // Sync defaultGovtRate from Admin Settings when settings load/update
+  useEffect(() => {
+    if (settings?.defaultGovtRate !== undefined) {
+      const nextGovt = String(Number(settings.defaultGovtRate) || 7600);
+      setForm((prev) => {
+        const disc = Number(prev.discountPerPeti) || 0;
+        const nextRate = String(Math.max(0, Number(nextGovt) - disc));
+        return {
+          ...prev,
+          govtRatePerPeti: nextGovt,
+          ratePerPeti: nextRate,
+          paidAmount: getSyncedPaidAmount(
+            prev.petis,
+            prev.trays,
+            prev.khulayAnday,
+            nextRate,
+            prev.paidAmount
+          ),
+        };
+      });
+    }
+  }, [settings?.defaultGovtRate]);
 
   // Sync selected category when settings.eggCategories finishes loading/updating
   useEffect(() => {
@@ -619,10 +645,11 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
         trays: "",
         khulayAnday: "",
         brokenEggs: "",
-        govtRatePerPeti: form.govtRatePerPeti || "7600",
-        ratePerPeti: form.ratePerPeti || "7300",
+        govtRatePerPeti: String(Number(settings?.defaultGovtRate) || form.govtRatePerPeti || 7600),
+        discountPerPeti: "",
+        ratePerPeti: String(Number(settings?.defaultGovtRate) || form.govtRatePerPeti || 7600),
         paymentMode: "Cash",
-        paidAmount: String(petiRate || 7300),
+        paidAmount: String(Number(settings?.defaultGovtRate) || form.govtRatePerPeti || 7600),
       });
       setBillItems([]);
       setPaymentPreset("full");
@@ -776,7 +803,15 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
 
   return (
     <>
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form
+        onSubmit={handleSubmit}
+        className={
+          variant === "desktop"
+            ? "grid grid-cols-1 lg:grid-cols-12 gap-5 items-start"
+            : "space-y-4"
+        }
+      >
+      <div className={variant === "desktop" ? "lg:col-span-7 space-y-4" : "space-y-4"}>
       {/* =========================================================================
           STEP 1: SHOP & CUSTOMER INFORMATION
           ========================================================================= */}
@@ -1388,7 +1423,22 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
                 placeholder="7600"
                 value={form.govtRatePerPeti}
                 onChange={(e) => {
-                  setForm((prev) => ({ ...prev, govtRatePerPeti: e.target.value }));
+                  const rawGovt = e.target.value;
+                  const newGovt = Number(rawGovt) || 0;
+                  const disc = Math.max(0, Number(form.discountPerPeti) || 0);
+                  const newRate = String(Math.max(0, newGovt - disc));
+                  setForm((prev) => ({
+                    ...prev,
+                    govtRatePerPeti: rawGovt,
+                    ratePerPeti: newRate,
+                    paidAmount: getSyncedPaidAmount(
+                      prev.petis,
+                      prev.trays,
+                      prev.khulayAnday,
+                      newRate,
+                      prev.paidAmount
+                    ),
+                  }));
                 }}
                 className="w-full text-xs font-bold text-slate-700 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-amber-400 focus:bg-white"
               />
@@ -1406,13 +1456,15 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
                 type="number"
                 min="0"
                 placeholder="0"
-                value={govtRate > petiRate ? String(govtRate - petiRate) : ""}
+                value={form.discountPerPeti}
                 onChange={(e) => {
-                  const disc = Math.max(0, Number(e.target.value) || 0);
-                  const newRate = Math.max(0, govtRate - disc);
+                  const rawDisc = e.target.value;
+                  const disc = Math.max(0, Number(rawDisc) || 0);
+                  const newRate = String(Math.max(0, govtRate - disc));
                   setForm((prev) => ({
                     ...prev,
-                    ratePerPeti: String(newRate),
+                    discountPerPeti: rawDisc,
+                    ratePerPeti: newRate,
                     paidAmount: getSyncedPaidAmount(
                       prev.petis,
                       prev.trays,
@@ -1427,7 +1479,7 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
               <span className="text-[10px] text-amber-700 font-semibold block">
                 {govtRate > petiRate && petisCount > 0
                   ? `Total: -Rs. ${((govtRate - petiRate) * petisCount).toLocaleString()}`
-                  : "Per peti discount"}
+                  : "Auto-updates Given Rate"}
               </span>
             </div>
 
@@ -1444,9 +1496,12 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
                 value={form.ratePerPeti}
                 onChange={(e) => {
                   const raw = e.target.value;
+                  const newRate = Number(raw) || 0;
+                  const newDisc = govtRate > newRate ? String(govtRate - newRate) : "";
                   setForm((prev) => ({
                     ...prev,
                     ratePerPeti: raw,
+                    discountPerPeti: newDisc,
                     paidAmount: getSyncedPaidAmount(prev.petis, prev.trays, prev.khulayAnday, raw, prev.paidAmount),
                   }));
                 }}
@@ -1536,7 +1591,10 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
             </div>
           </div>
         )}
+      </div>
+      </div>
 
+      <div className={variant === "desktop" ? "lg:col-span-5 space-y-4 lg:sticky lg:top-6" : "space-y-4"}>
         {/* Live Calculation Summary Strip */}
         <div className="bg-slate-900 text-white p-4 rounded-2xl space-y-2 shadow-md">
           <div className="flex justify-between items-center text-xs text-slate-300">
@@ -1570,8 +1628,6 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
             </span>
           </div>
         </div>
-      </div>
-
       {/* =========================================================================
           STEP 3: PAYMENT & KHATA (UDHAAR)
           ========================================================================= */}
@@ -1737,6 +1793,7 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null })
           </>
         )}
       </button>
+      </div>
     </form>
 
     {/* Salesman Add Customer Modal */}

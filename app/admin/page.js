@@ -15,6 +15,7 @@ import StockModal from "@/components/admin/StockModal";
 import NewSalesmanModal from "@/components/admin/NewSalesmanModal";
 import ReceiptModal from "@/components/common/ReceiptModal";
 import RecoveryView from "@/components/common/RecoveryView";
+import NewSaleEntry from "@/components/salesman/NewSaleEntry";
 import { useApp } from "@/context/AppContext";
 import {
   Package,
@@ -173,6 +174,7 @@ export default function AdminPage() {
 
   const adminTabs = [
     { id: "dashboard", label: "Dashboard", shortLabel: "Home", icon: Package },
+    { id: "billing", label: "Direct Sale", shortLabel: "Sale", icon: Receipt },
     { id: "orders", label: "Orders Directory", shortLabel: "Orders", icon: ShoppingCart },
     { id: "stock", label: "Inventory Management", shortLabel: "Inventory", icon: Layers },
     { id: "salesmen", label: "Salesmen Management", shortLabel: "Salesmen", icon: Users },
@@ -568,7 +570,35 @@ export default function AdminPage() {
           </div>
         )}
 
-        {/* TAB 2: SEPARATE ORDERS TAB (DEDICATED ORDERS DIRECTORY) */}
+        {/* TAB 2: ADMIN DIRECT SALE (DESKTOP POS BILLING) */}
+        {activeTab === "billing" && (
+          <div className="space-y-4">
+            <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">
+                  Direct Sale / Counter Billing
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Create direct godam sales with multi-category items, discount &amp; thermal receipt
+                </p>
+              </div>
+              <span className="text-xs font-bold px-3 py-1.5 rounded-xl bg-teal-50 text-teal-800 border border-teal-200">
+                Desktop POS Mode
+              </span>
+            </div>
+
+            <NewSaleEntry
+              variant="desktop"
+              activeSalesman={{
+                id: currentUser?.id || currentUser?._id || "",
+                name: currentUser?.name || "Admin",
+                route: "Direct Godam Sale",
+              }}
+            />
+          </div>
+        )}
+
+        {/* TAB 3: SEPARATE ORDERS TAB (DEDICATED ORDERS DIRECTORY) */}
         {activeTab === "orders" && (
           <OrdersGrid
             onSelectOrder={handleOpenOrderDetails}
@@ -661,7 +691,7 @@ export default function AdminPage() {
 
       {/* Mobile Bottom Navigation Dock (Fixed Blurry Glass Effect) */}
       <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/80 backdrop-blur-xl border-t border-slate-200/90 shadow-[0_-8px_30px_rgb(0,0,0,0.08)] px-1 py-1.5 pb-[max(env(safe-area-inset-bottom),0.6rem)]">
-        <div className="grid grid-cols-7 gap-0.5 items-center max-w-md mx-auto">
+        <div className="flex items-center overflow-x-auto no-scrollbar gap-1 max-w-md mx-auto">
           {adminTabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -669,7 +699,7 @@ export default function AdminPage() {
               <button
                 key={tab.id}
                 onClick={() => handleTabChange(tab.id)}
-                className={`flex flex-col items-center justify-center py-1 px-0.5 rounded-2xl transition-all relative cursor-pointer ${
+                className={`flex flex-col items-center justify-center py-1 px-1.5 min-w-[54px] flex-1 rounded-2xl transition-all relative cursor-pointer ${
                   isActive
                     ? "text-slate-950 font-black"
                     : "text-slate-500 hover:text-slate-800 font-medium"

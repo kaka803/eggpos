@@ -74,6 +74,10 @@ const UserSchema = new mongoose.Schema(
       type: Number,
       default: 360,
     },
+    defaultGovtRate: {
+      type: Number,
+      default: 7600,
+    },
     deletePasskey: {
       type: String,
       trim: true,

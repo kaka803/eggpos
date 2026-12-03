@@ -44,6 +44,7 @@ export async function GET(req) {
         godamPhone: admin.godamPhone || "",
         godamCity: admin.godamCity || "",
         eggsPetiSize: admin.eggsPetiSize || 360,
+        defaultGovtRate: Number(admin.defaultGovtRate) || 7600,
         eggCategories,
         hasDeletePasskey: Boolean(admin.deletePasskey),
       },
@@ -68,6 +69,7 @@ export async function PUT(req) {
       godamPhone,
       godamCity,
       eggsPetiSize,
+      defaultGovtRate,
       eggCategories,
       currentDeletePasskey,
       newDeletePasskey,
@@ -116,6 +118,7 @@ export async function PUT(req) {
     if (godamPhone !== undefined) admin.godamPhone = godamPhone.trim();
     if (godamCity !== undefined) admin.godamCity = godamCity.trim();
     if (eggsPetiSize !== undefined) admin.eggsPetiSize = Number(eggsPetiSize) || 360;
+    if (defaultGovtRate !== undefined) admin.defaultGovtRate = Math.max(0, Number(defaultGovtRate) || 0);
     if (Array.isArray(eggCategories)) {
       admin.eggCategories = eggCategories
         .filter((c) => c && String(c.name || "").trim() !== "")
@@ -166,6 +169,7 @@ export async function PUT(req) {
         godamPhone: admin.godamPhone || "",
         godamCity: admin.godamCity || "",
         eggsPetiSize: admin.eggsPetiSize || 360,
+        defaultGovtRate: Number(admin.defaultGovtRate) || 7600,
         eggCategories: savedCategories,
       },
     });
