@@ -4,6 +4,7 @@ import Recovery from "@/models/Recovery";
 import Customer from "@/models/Customer";
 import Order from "@/models/Order";
 import mongoose from "mongoose";
+import { getLocalDateString, getLocalTimeString } from "@/lib/dateUtils";
 
 function formatRecovery(r) {
   return {
@@ -171,9 +172,8 @@ export async function POST(req) {
     // 4. Create Recovery Record
     const count = await Recovery.countDocuments();
     const recoveryNo = `REC-${String(count + 1).padStart(4, "0")}`;
-    const todayDate = data.date || new Date().toISOString().split("T")[0];
-    const nowTime =
-      data.time || new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const todayDate = data.date || getLocalDateString();
+    const nowTime = data.time || getLocalTimeString();
 
     const newRecovery = await Recovery.create({
       recoveryNo,

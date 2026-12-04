@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import StockInward from "@/models/StockInward";
+import { getLocalDateString, getLocalTimeString } from "@/lib/dateUtils";
 
 const EGGS_PER_PETI = 360;
 const EGGS_PER_TRAY = 30;
@@ -135,8 +136,8 @@ export async function POST(req) {
     const remainingBalance = Math.max(0, totalCost - paidAmount);
     const paymentStatus = remainingBalance <= 0 ? "Paid" : paidAmount === 0 ? "Unpaid" : "Partial";
 
-    const todayDate = data.date || new Date().toISOString().split("T")[0];
-    const nowTime = data.time || new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const todayDate = data.date || getLocalDateString();
+    const nowTime = data.time || getLocalTimeString();
     const paymentHistory =
       paidAmount > 0
         ? [
@@ -332,8 +333,8 @@ export async function PATCH(req) {
     const remainingBalance = Math.max(0, totalCost - newPaidAmount);
     const paymentStatus = remainingBalance <= 0 ? "Paid" : newPaidAmount === 0 ? "Unpaid" : "Partial";
 
-    const payDate = data.date || new Date().toISOString().split("T")[0];
-    const payTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const payDate = data.date || getLocalDateString();
+    const payTime = getLocalTimeString();
 
     record.paidAmount = newPaidAmount;
     record.remainingBalance = remainingBalance;

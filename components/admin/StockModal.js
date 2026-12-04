@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { useApp } from "@/context/AppContext";
+import { getLocalDateString, getLocalTimeString } from "@/lib/dateUtils";
 import { X, PlusCircle, Edit3, AlertTriangle, CheckCircle2 } from "lucide-react";
 
 export default function StockModal({ isOpen, onClose, editRecord }) {
@@ -240,8 +241,8 @@ export default function StockModal({ isOpen, onClose, editRecord }) {
         category: combinedCategory,
         grade: combinedCategory,
         items: effectiveItems,
-        date: new Date().toISOString().split("T")[0],
-        time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        date: getLocalDateString(),
+        time: getLocalTimeString(),
         status: "Received in Warehouse",
       };
       addStockInward(record);

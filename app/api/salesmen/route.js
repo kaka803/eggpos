@@ -5,6 +5,7 @@ import Order from "@/models/Order";
 import SalesmanStockLog from "@/models/SalesmanStockLog";
 
 import { healSettledOrders } from "@/lib/settlementHealer";
+import { getLocalDateString } from "@/lib/dateUtils";
 
 export async function GET() {
   try {
@@ -20,7 +21,7 @@ export async function GET() {
       .sort({ createdAt: -1 })
       .lean();
 
-    const todayDate = new Date().toISOString().split("T")[0];
+    const todayDate = getLocalDateString();
 
     // Compute today's performance for each salesman
     const enriched = await Promise.all(

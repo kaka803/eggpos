@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { getLocalDateString } from "@/lib/dateUtils";
 import {
   X,
   TrendingUp,
@@ -46,7 +47,7 @@ export default function BrokenEggActionModal({
       setBuyerPhone("");
       setPaymentMode("Cash");
       setLossReason("Rotten / Leaked");
-      setDate(new Date().toISOString().split("T")[0]);
+      setDate(getLocalDateString());
       setNotes("");
       setError("");
     }
@@ -103,7 +104,7 @@ export default function BrokenEggActionModal({
         buyerPhone: buyerPhone.trim(),
         paymentMode,
         lossReason,
-        date: date || new Date().toISOString().split("T")[0],
+        date: date || getLocalDateString(),
         notes: notes.trim(),
       });
       onClose();

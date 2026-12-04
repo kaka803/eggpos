@@ -5,6 +5,7 @@ import User from "@/models/User";
 import Customer from "@/models/Customer";
 import StockInward from "@/models/StockInward";
 import mongoose from "mongoose";
+import { getLocalDateString, getLocalTimeString, getRelativeLocalDateString } from "@/lib/dateUtils";
 
 const EGGS_PER_PETI = 360;
 
@@ -17,35 +18,23 @@ function resolveDateFilter(dateFilter, startDate, endDate, specificDate) {
     return null;
   }
 
-  const now = new Date();
-  const formatYMD = (d) => {
-    const year = d.getFullYear();
-    const month = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    return `${year}-${month}-${day}`;
-  };
-
-  const todayStr = formatYMD(now);
+  const todayStr = getLocalDateString();
 
   if (dateFilter === "today") {
     return { date: todayStr };
   }
 
   if (dateFilter === "yesterday") {
-    const yest = new Date(now);
-    yest.setDate(yest.getDate() - 1);
-    return { date: formatYMD(yest) };
+    return { date: getRelativeLocalDateString(-1) };
   }
 
   if (dateFilter === "this_week" || dateFilter === "week" || dateFilter === "last_7_days") {
-    const weekAgo = new Date(now);
-    weekAgo.setDate(weekAgo.getDate() - 6);
-    return { date: { $gte: formatYMD(weekAgo), $lte: todayStr } };
+    return { date: { $gte: getRelativeLocalDateString(-6), $lte: todayStr } };
   }
 
   if (dateFilter === "this_month" || dateFilter === "month") {
-    const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
-    return { date: { $gte: formatYMD(firstDay), $lte: todayStr } };
+    const firstDayStr = `${todayStr.slice(0, 8)}01`;
+    return { date: { $gte: firstDayStr, $lte: todayStr } };
   }
 
   if (dateFilter === "custom" && startDate) {
@@ -141,7 +130,7 @@ export async function GET(req) {
           id: "OPENING",
           invoiceNo: "OPENING",
           date: registeredCust.createdAt
-            ? new Date(registeredCust.createdAt).toISOString().split("T")[0]
+            ? getLocalDateString(registeredCust.createdAt)
             : "Opening",
           time: "Baqaya",
           shopName: registeredCust.shopName,
@@ -525,8 +514,8 @@ export async function POST(req) {
       paymentStatus,
       paymentMode: data.paymentMode || "Cash",
       notes: data.notes || "",
-      date: data.date || new Date().toISOString().split("T")[0],
-      time: data.time || new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      date: data.date || getLocalDateString(),
+      time: data.time || getLocalTimeString(),
     });
 
     // Auto-sync customer to Customer directory if not already created

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import Expense from "@/models/Expense";
+import { getLocalDateString, getLocalTimeString } from "@/lib/dateUtils";
 
 function resolveDateFilter(dateFilter, specificDate) {
   if (specificDate) {
@@ -121,13 +122,8 @@ export async function POST(req) {
       );
     }
 
-    const now = new Date();
-    const todayStr = date || now.toISOString().split("T")[0];
-    const timeStr = now.toLocaleTimeString("en-US", {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: true,
-    });
+    const todayStr = date || getLocalDateString();
+    const timeStr = getLocalTimeString();
 
     const newExpense = await Expense.create({
       title: title.trim(),

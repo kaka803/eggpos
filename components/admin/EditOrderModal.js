@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { useApp } from "@/context/AppContext";
+import { getLocalDateString } from "@/lib/dateUtils";
 import {
   X,
   Edit3,
@@ -52,7 +53,7 @@ export default function EditOrderModal({ order, isOpen, onClose, onOrderUpdated 
       previousBalance: String(order.previousBalance ?? 0),
       paidAmount: String(order.paidAmount ?? 0),
       paymentMode: order.paymentMode || "Cash",
-      date: order.date || new Date().toISOString().split("T")[0],
+      date: order.date || getLocalDateString(),
       notes: order.notes || "",
     });
     setErrorMessage("");

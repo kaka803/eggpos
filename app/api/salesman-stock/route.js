@@ -3,6 +3,7 @@ import { connectDB } from "@/lib/mongodb";
 import SalesmanStockLog from "@/models/SalesmanStockLog";
 import User from "@/models/User";
 import mongoose from "mongoose";
+import { getLocalDateString, getLocalTimeString } from "@/lib/dateUtils";
 
 const EGGS_PER_PETI = 360;
 const EGGS_PER_TRAY = 30;
@@ -98,9 +99,8 @@ export async function POST(req) {
 
     const count = await SalesmanStockLog.countDocuments();
     const logNo = `SMSTK-${String(count + 1).padStart(4, "0")}`;
-    const todayDate = date || new Date().toISOString().split("T")[0];
-    const nowTime =
-      time || new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const todayDate = date || getLocalDateString();
+    const nowTime = time || getLocalTimeString();
 
     const newLog = await SalesmanStockLog.create({
       logNo,

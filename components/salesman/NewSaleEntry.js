@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useApp } from "@/context/AppContext";
+import { getLocalDateString, getLocalTimeString } from "@/lib/dateUtils";
 import {
   Store,
   Camera,
@@ -63,7 +64,12 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null, v
   const [billItems, setBillItems] = useState([]); // Multi-category / multi-item cart list
   const [showConfirmModal, setShowConfirmModal] = useState(false);
 
-  const defaultGovt = String(Number(settings?.defaultGovtRate) || 7600);
+  const initialCat = eggCategories[0];
+  const initialRate = String(
+    Number(initialCat?.pricePerPeti) > 0
+      ? Number(initialCat.pricePerPeti)
+      : Number(settings?.defaultGovtRate) || 7600
+  );
 
   const [form, setForm] = useState({
     entryMode: "manual", // 'manual' | 'photo'
@@ -72,53 +78,48 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null, v
     phone: "",
     area: "",
     photoUrl: null,
-    category: eggCategories[0]?.name || "Flore",
+    category: initialCat?.name || "Flore",
     petis: "1",       // stored as string so backspace/clear works
     trays: "",        // 1 Tray = 30 eggs
     khulayAnday: "",  // individual loose eggs
     brokenEggs: "",   // empty string = 0 for math
-    govtRatePerPeti: defaultGovt,
+    govtRatePerPeti: initialRate,
     discountPerPeti: "",
-    ratePerPeti: defaultGovt,
+    ratePerPeti: initialRate,
     paymentMode: "Cash",
-    paidAmount: defaultGovt,
+    paidAmount: initialRate,
   });
 
-  // Sync defaultGovtRate from Admin Settings when settings load/update
+  // Sync selected category & category rate (with defaultGovtRate fallback) when settings load/update
   useEffect(() => {
-    if (settings?.defaultGovtRate !== undefined) {
-      const nextGovt = String(Number(settings.defaultGovtRate) || 7600);
-      setForm((prev) => {
-        const disc = Number(prev.discountPerPeti) || 0;
-        const nextRate = String(Math.max(0, Number(nextGovt) - disc));
-        return {
-          ...prev,
-          govtRatePerPeti: nextGovt,
-          ratePerPeti: nextRate,
-          paidAmount: getSyncedPaidAmount(
-            prev.petis,
-            prev.trays,
-            prev.khulayAnday,
-            nextRate,
-            prev.paidAmount
-          ),
-        };
-      });
-    }
-  }, [settings?.defaultGovtRate]);
-
-  // Sync selected category when settings.eggCategories finishes loading/updating
-  useEffect(() => {
-    if (eggCategories.length > 0) {
-      setForm((prev) => {
-        const exists = eggCategories.some(
+    setForm((prev) => {
+      const matched =
+        eggCategories.find(
           (c) => c.name.toLowerCase() === (prev.category || "").toLowerCase()
-        );
-        if (exists) return prev;
-        return { ...prev, category: eggCategories[0].name };
-      });
-    }
-  }, [settings?.eggCategories]);
+        ) || eggCategories[0];
+      const nextCategory = matched ? matched.name : prev.category;
+      const catRate = String(
+        Number(matched?.pricePerPeti) > 0
+          ? Number(matched.pricePerPeti)
+          : Number(settings?.defaultGovtRate) || 7600
+      );
+      const disc = Number(prev.discountPerPeti) || 0;
+      const nextRate = String(Math.max(0, Number(catRate) - disc));
+      return {
+        ...prev,
+        category: nextCategory,
+        govtRatePerPeti: catRate,
+        ratePerPeti: nextRate,
+        paidAmount: getSyncedPaidAmount(
+          prev.petis,
+          prev.trays,
+          prev.khulayAnday,
+          nextRate,
+          prev.paidAmount
+        ),
+      };
+    });
+  }, [settings?.eggCategories, settings?.defaultGovtRate]);
 
   // State for previous pending udhaar lookup by phone
   const [pendingUdhaar, setPendingUdhaar] = useState({
@@ -624,8 +625,8 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null, v
         remainingBalance: remainingBalance,
         paymentStatus: status,
         paymentMode: form.paymentMode,
-        date: new Date().toISOString().split("T")[0],
-        time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        date: getLocalDateString(),
+        time: getLocalTimeString(),
         orderStatus: "Completed",
       };
 
@@ -640,16 +641,32 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null, v
         phone: "",
         area: "",
         photoUrl: null,
-        category: form.category || eggCategories[0]?.name || "Flore",
+        category: (() => {
+          const resetCatName = form.category || eggCategories[0]?.name || "Flore";
+          return resetCatName;
+        })(),
         petis: "1",
         trays: "",
         khulayAnday: "",
         brokenEggs: "",
-        govtRatePerPeti: String(Number(settings?.defaultGovtRate) || form.govtRatePerPeti || 7600),
-        discountPerPeti: "",
-        ratePerPeti: String(Number(settings?.defaultGovtRate) || form.govtRatePerPeti || 7600),
-        paymentMode: "Cash",
-        paidAmount: String(Number(settings?.defaultGovtRate) || form.govtRatePerPeti || 7600),
+        ...(() => {
+          const resetCatName = form.category || eggCategories[0]?.name || "Flore";
+          const matchedCat = eggCategories.find(
+            (c) => c.name.toLowerCase() === resetCatName.toLowerCase()
+          );
+          const resetRate = String(
+            Number(matchedCat?.pricePerPeti) > 0
+              ? Number(matchedCat.pricePerPeti)
+              : Number(settings?.defaultGovtRate) || 7600
+          );
+          return {
+            govtRatePerPeti: resetRate,
+            discountPerPeti: "",
+            ratePerPeti: resetRate,
+            paymentMode: "Cash",
+            paidAmount: resetRate,
+          };
+        })(),
       });
       setBillItems([]);
       setPaymentPreset("full");
@@ -1209,7 +1226,29 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null, v
           </div>
           <select
             value={form.category}
-            onChange={(e) => setForm({ ...form, category: e.target.value })}
+            onChange={(e) => {
+              const selectedName = e.target.value;
+              const matched = eggCategories.find((c) => c.name === selectedName);
+              const catRate = String(
+                Number(matched?.pricePerPeti) > 0
+                  ? Number(matched.pricePerPeti)
+                  : Number(settings?.defaultGovtRate) || 7600
+              );
+              setForm((prev) => ({
+                ...prev,
+                category: selectedName,
+                govtRatePerPeti: catRate,
+                discountPerPeti: "",
+                ratePerPeti: catRate,
+                paidAmount: getSyncedPaidAmount(
+                  prev.petis,
+                  prev.trays,
+                  prev.khulayAnday,
+                  catRate,
+                  prev.paidAmount
+                ),
+              }));
+            }}
             className="w-full text-xs font-bold text-slate-900 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-amber-400 focus:bg-white"
           >
             {eggCategories.map((cat) => {

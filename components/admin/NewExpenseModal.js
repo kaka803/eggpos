@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { getLocalDateString } from "@/lib/dateUtils";
 import {
   X,
   DollarSign,
@@ -48,7 +49,7 @@ export default function NewExpenseModal({ isOpen, onClose, onSubmit }) {
       setTitle("");
       setCategory("Fuel & Transport");
       setAmount("");
-      setDate(new Date().toISOString().split("T")[0]);
+      setDate(getLocalDateString());
       setPaidTo("");
       setPaymentMode("Cash");
       setNotes("");
@@ -77,7 +78,7 @@ export default function NewExpenseModal({ isOpen, onClose, onSubmit }) {
         title: title.trim(),
         category,
         amount: numAmount,
-        date: date || new Date().toISOString().split("T")[0],
+        date: date || getLocalDateString(),
         paidTo: paidTo.trim(),
         paymentMode,
         notes: notes.trim(),

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { useApp } from "@/context/AppContext";
+import { getLocalDateString } from "@/lib/dateUtils";
 import PasskeyConfirmModal from "@/components/common/PasskeyConfirmModal";
 import {
   Wallet,
@@ -219,7 +220,7 @@ export default function RecoveryView({ mode = "admin", currentUser = null }) {
     );
   }, [recoveries, searchQuery]);
 
-  const todayStr = new Date().toISOString().split("T")[0];
+  const todayStr = getLocalDateString();
   const todayRecovered = useMemo(
     () =>
       recoveries
