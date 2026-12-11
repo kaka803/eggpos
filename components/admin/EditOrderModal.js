@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { useApp } from "@/context/AppContext";
+import ConfirmModal from "@/components/common/ConfirmModal";
 import { getLocalDateString } from "@/lib/dateUtils";
 import {
   X,
@@ -27,6 +28,7 @@ export default function EditOrderModal({ order, isOpen, onClose, onOrderUpdated 
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
+  const [showConfirm, setShowConfirm] = useState(false);
 
   // Initialize form state whenever order opens
   useEffect(() => {
@@ -119,6 +121,10 @@ export default function EditOrderModal({ order, isOpen, onClose, onOrderUpdated 
       return;
     }
 
+    setShowConfirm(true);
+  };
+
+  const handleConfirmSave = async () => {
     setIsSaving(true);
     setErrorMessage("");
     try {
@@ -153,6 +159,7 @@ export default function EditOrderModal({ order, isOpen, onClose, onOrderUpdated 
 
       const result = await updateSaleOrder(payload);
       if (result.success) {
+        setShowConfirm(false);
         setSuccessMessage("Sale order updated successfully!");
         if (onOrderUpdated) {
           onOrderUpdated(result.order);
@@ -534,6 +541,23 @@ export default function EditOrderModal({ order, isOpen, onClose, onOrderUpdated 
           </div>
         </form>
       </div>
+
+      <ConfirmModal
+        isOpen={showConfirm}
+        onClose={() => !isSaving && setShowConfirm(false)}
+        onConfirm={handleConfirmSave}
+        isSubmitting={isSaving}
+        variant="amber"
+        title="Confirm Order Update"
+        message={`Kya aap waqai Bill #${form.invoiceNo || form.id} ki changes save karna chahte hain?`}
+        details={
+          <div className="space-y-0.5 text-[11px]">
+            <div>Shop: <strong>{form.shopName}</strong></div>
+            <div>Grand Total: <strong>Rs. {grandTotal.toLocaleString()}</strong> • Paid: <strong>Rs. {paid.toLocaleString()}</strong></div>
+          </div>
+        }
+        confirmLabel="Yes, Update Order"
+      />
     </div>
   );
 }

@@ -6,6 +6,8 @@ import Customer from "@/models/Customer";
 import StockInward from "@/models/StockInward";
 import mongoose from "mongoose";
 import { getLocalDateString, getLocalTimeString, getRelativeLocalDateString } from "@/lib/dateUtils";
+import { computeSalesmanStockSummary } from "@/lib/salesmanStockHelper";
+import { createWithUniqueSerial } from "@/lib/serialHelper";
 
 const EGGS_PER_PETI = 360;
 
@@ -304,10 +306,6 @@ export async function POST(req) {
       );
     }
 
-    const count = await Order.countDocuments();
-    // Invoice serial numbers start from 0001 formatted with 4-digit zero padding
-    const invoiceNo = String(count + 1).padStart(4, "0");
-
     const EGGS_PER_TRAY = 30;
 
     // Normalize incoming items (supports multi-item bills OR legacy single-item payload)
@@ -436,6 +434,29 @@ export async function POST(req) {
           );
         }
       }
+
+      // If order is created by a Salesman (not Admin direct sale), enforce their assigned stock
+      if (data.salesmanId && mongoose.Types.ObjectId.isValid(data.salesmanId)) {
+        const sellerUser = await User.findById(data.salesmanId).select("role name").lean();
+        if (sellerUser && sellerUser.role === "salesman") {
+          const smSummary = await computeSalesmanStockSummary(data.salesmanId, sellerUser.name);
+          for (const cat of requestedCats) {
+            const catEntry = smSummary.categoryStock.find(
+              (c) => c.category.toLowerCase() === cat.toLowerCase()
+            );
+            const smAvail = catEntry ? catEntry.availableEggs : 0;
+            if (requestedByCat[cat] > smAvail) {
+              return NextResponse.json(
+                {
+                  success: false,
+                  error: `Insufficient assigned stock for "${cat}". Your remaining stock: ${smAvail.toLocaleString()} Eggs, Requested: ${requestedByCat[cat].toLocaleString()} Eggs.`,
+                },
+                { status: 400 }
+              );
+            }
+          }
+        }
+      }
     }
 
     // Per business rule: broken eggs are tracked for warehouse pool, but NOT deducted from customer bill
@@ -453,6 +474,45 @@ export async function POST(req) {
     const paymentStatus =
       remainingBalance <= 0 ? "Full Paid" : paidAmount === 0 ? "Credit / Unpaid" : "Partial";
 
+    const newOrder = await createWithUniqueSerial(Order, "invoiceNo", (invoiceNo) =>
+      Order.create({
+        invoiceNo,
+        code: (data.shopName ? data.shopName.slice(0, 2) : "SP").toUpperCase(),
+        salesmanId: data.salesmanId,
+        salesmanName: data.salesmanName || "Salesman",
+        shopName: data.shopName,
+        shopkeeperName: data.shopkeeperName || "Shopkeeper",
+        phone: data.phone || "0300-0000000",
+        area: data.area || "City Route",
+        hasPhoto: !!data.photoUrl,
+        photoUrl: data.photoUrl || null,
+        petis,
+        trays,
+        looseEggs,
+        category: combinedCategory,
+        items: normalizedItems,
+        grossEggs,
+        brokenEggs,
+        netEggs,
+        ratePerPeti,
+        govtRatePerPeti,
+        ratePerEgg: Number(singleEggRate.toFixed(2)),
+        brokenDeduction,
+        currentSaleAmount,
+        previousBalance,
+        grandTotal,
+        totalAmount,
+        previousOrdersUdhaar: data.previousOrdersUdhaar || [],
+        paidAmount,
+        remainingBalance,
+        paymentStatus,
+        paymentMode: data.paymentMode || "Cash",
+        notes: data.notes || "",
+        date: data.date || getLocalDateString(),
+        time: data.time || getLocalTimeString(),
+      })
+    );
+
     // If previous pending orders are being settled/rolled forward, mark them and ZERO OUT their remainingBalance
     if (Array.isArray(data.pendingOrderInvoices) && data.pendingOrderInvoices.length > 0) {
       await Order.updateMany(
@@ -461,7 +521,7 @@ export async function POST(req) {
         },
         {
           $set: {
-            settledInOrder: invoiceNo,
+            settledInOrder: newOrder.invoiceNo,
             remainingBalance: 0,
             paymentStatus: "Full Paid",
           },
@@ -480,43 +540,6 @@ export async function POST(req) {
         }
       }
     }
-
-    const newOrder = await Order.create({
-      invoiceNo,
-      code: (data.shopName ? data.shopName.slice(0, 2) : "SP").toUpperCase(),
-      salesmanId: data.salesmanId,
-      salesmanName: data.salesmanName || "Salesman",
-      shopName: data.shopName,
-      shopkeeperName: data.shopkeeperName || "Shopkeeper",
-      phone: data.phone || "0300-0000000",
-      area: data.area || "City Route",
-      hasPhoto: !!data.photoUrl,
-      photoUrl: data.photoUrl || null,
-      petis,
-      trays,
-      looseEggs,
-      category: combinedCategory,
-      items: normalizedItems,
-      grossEggs,
-      brokenEggs,
-      netEggs,
-      ratePerPeti,
-      govtRatePerPeti,
-      ratePerEgg: Number(singleEggRate.toFixed(2)),
-      brokenDeduction,
-      currentSaleAmount,
-      previousBalance,
-      grandTotal,
-      totalAmount,
-      previousOrdersUdhaar: data.previousOrdersUdhaar || [],
-      paidAmount,
-      remainingBalance,
-      paymentStatus,
-      paymentMode: data.paymentMode || "Cash",
-      notes: data.notes || "",
-      date: data.date || getLocalDateString(),
-      time: data.time || getLocalTimeString(),
-    });
 
     // Auto-sync customer to Customer directory if not already created
     if (newOrder.phone) {

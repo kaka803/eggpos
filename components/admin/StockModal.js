@@ -2,11 +2,12 @@
 
 import React, { useState, useEffect } from "react";
 import { useApp } from "@/context/AppContext";
+import ConfirmModal from "@/components/common/ConfirmModal";
 import { getLocalDateString, getLocalTimeString } from "@/lib/dateUtils";
-import { X, PlusCircle, Edit3, AlertTriangle, CheckCircle2 } from "lucide-react";
+import { X, PlusCircle, Edit3, AlertTriangle, CheckCircle2, Upload, Loader2, Image as ImageIcon } from "lucide-react";
 
 export default function StockModal({ isOpen, onClose, editRecord }) {
-  const { addStockInward, updateStockInward, stockInwards, EGGS_PER_PETI, settings, fetchSettings } = useApp();
+  const { addStockInward, updateStockInward, stockInwards, EGGS_PER_PETI, settings, fetchSettings, uploadShopImage } = useApp();
 
   useEffect(() => {
     if (isOpen && fetchSettings) {
@@ -26,6 +27,11 @@ export default function StockModal({ isOpen, onClose, editRecord }) {
         ];
 
   const [paymentMode, setPaymentMode] = useState("full"); // 'full' | 'custom' | 'unpaid'
+  const [paymentMethod, setPaymentMethod] = useState("Cash"); // 'Cash' | 'Bank Transfer' | 'EasyPaisa' | 'JazzCash'
+  const [paymentAccountNumber, setPaymentAccountNumber] = useState("");
+  const [paymentReceiptUrl, setPaymentReceiptUrl] = useState(null);
+  const [isUploadingReceipt, setIsUploadingReceipt] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
   const [batchItems, setBatchItems] = useState([]);
   const [form, setForm] = useState({
     supplier: "",
@@ -45,6 +51,9 @@ export default function StockModal({ isOpen, onClose, editRecord }) {
       const total = Number(editRecord.totalCost) || 0;
       const paid = editRecord.paidAmount !== undefined ? Number(editRecord.paidAmount) : total;
       setPaymentMode(paid >= total ? "full" : paid === 0 ? "unpaid" : "custom");
+      setPaymentMethod(editRecord.paymentMethod || "Cash");
+      setPaymentAccountNumber(editRecord.paymentAccountNumber || "");
+      setPaymentReceiptUrl(editRecord.paymentReceiptUrl || null);
 
       const existingItems = Array.isArray(editRecord.items) ? editRecord.items : [];
       if (existingItems.length > 1) {
@@ -78,6 +87,9 @@ export default function StockModal({ isOpen, onClose, editRecord }) {
     } else {
       setBatchItems([]);
       setPaymentMode("full");
+      setPaymentMethod("Cash");
+      setPaymentAccountNumber("");
+      setPaymentReceiptUrl(null);
       setForm({
         supplier: "",
         phone: "",
@@ -192,7 +204,10 @@ export default function StockModal({ isOpen, onClose, editRecord }) {
       alert("Please enter supplier name and at least 1 Peti or 1 Tray.");
       return;
     }
+    setShowConfirm(true);
+  };
 
+  const handleConfirmSubmit = () => {
     const uniqueCats = Array.from(new Set(effectiveItems.map((i) => i.category).filter(Boolean)));
     const combinedCategory = uniqueCats.join(", ") || form.category;
 
@@ -213,6 +228,9 @@ export default function StockModal({ isOpen, onClose, editRecord }) {
         paidAmount: effectivePaid,
         remainingBalance,
         paymentStatus,
+        paymentMethod,
+        paymentAccountNumber: paymentMethod !== "Cash" ? paymentAccountNumber.trim() : "",
+        paymentReceiptUrl: paymentMethod !== "Cash" ? paymentReceiptUrl : null,
         vehicleNo: form.vehicleNo || "TK-Commercial",
         category: combinedCategory,
         grade: combinedCategory,
@@ -237,6 +255,9 @@ export default function StockModal({ isOpen, onClose, editRecord }) {
         paidAmount: effectivePaid,
         remainingBalance,
         paymentStatus,
+        paymentMethod,
+        paymentAccountNumber: paymentMethod !== "Cash" ? paymentAccountNumber.trim() : "",
+        paymentReceiptUrl: paymentMethod !== "Cash" ? paymentReceiptUrl : null,
         vehicleNo: form.vehicleNo || "TK-Commercial",
         category: combinedCategory,
         grade: combinedCategory,
@@ -248,6 +269,7 @@ export default function StockModal({ isOpen, onClose, editRecord }) {
       addStockInward(record);
     }
 
+    setShowConfirm(false);
     onClose();
   };
 
@@ -588,6 +610,135 @@ export default function StockModal({ isOpen, onClose, editRecord }) {
                 </span>
               </div>
             </div>
+
+            {/* Payment Method (Cash / Bank Transfer / EasyPaisa / JazzCash) */}
+            {paymentMode !== "unpaid" && (
+              <div className="pt-2 border-t border-slate-200 space-y-2.5">
+                <div>
+                  <label className="text-[11px] font-bold text-slate-700 block mb-1.5">
+                    Payment Method (Kis Zariye Se Payment Ki / Li)
+                  </label>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {["Cash", "Bank Transfer", "EasyPaisa", "JazzCash"].map((method) => (
+                      <button
+                        key={method}
+                        type="button"
+                        onClick={() => setPaymentMethod(method)}
+                        className={`px-2 py-1.5 rounded-xl text-[11px] font-bold border cursor-pointer transition-colors ${
+                          paymentMethod === method
+                            ? "bg-[#044E45] text-white border-[#044E45]"
+                            : "bg-white text-slate-700 border-slate-300 hover:bg-slate-100"
+                        }`}
+                      >
+                        {method}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Online Payment Details (Account Number + Receipt Upload) */}
+                {paymentMethod !== "Cash" && (
+                  <div className="p-3 rounded-xl bg-white border border-teal-200 space-y-2.5">
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-700 block mb-1">
+                        {paymentMethod} Account / Mobile Number (Jis Pe Receive Hui)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder={
+                          paymentMethod === "Bank Transfer"
+                            ? "e.g. HBL 1234-56789012 / Account Title"
+                            : `e.g. 0300-1234567 (${paymentMethod})`
+                        }
+                        value={paymentAccountNumber}
+                        onChange={(e) => setPaymentAccountNumber(e.target.value)}
+                        className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-700"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-700 block mb-1">
+                        Payment Receipt Screenshot / Photo (Optional)
+                      </label>
+                      {paymentReceiptUrl ? (
+                        <div className="flex items-center gap-3 p-2 rounded-xl bg-emerald-50 border border-emerald-200">
+                          <img
+                            src={paymentReceiptUrl}
+                            alt="Payment Receipt"
+                            className="w-14 h-14 object-cover rounded-lg border border-emerald-300 shrink-0"
+                          />
+                          <div className="flex-1 min-w-0">
+                            <span className="text-[11px] font-bold text-emerald-800 block">
+                              Receipt Uploaded ✓
+                            </span>
+                            <a
+                              href={paymentReceiptUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-[10px] text-teal-700 underline font-semibold"
+                            >
+                              Open Full Image
+                            </a>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setPaymentReceiptUrl(null)}
+                            className="px-2 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 text-[10px] font-bold cursor-pointer"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      ) : (
+                        <label className="flex items-center justify-center gap-2 w-full py-2.5 px-3 rounded-xl border border-dashed border-teal-400 bg-teal-50/50 hover:bg-teal-50 text-teal-900 text-xs font-bold cursor-pointer transition-colors">
+                          {isUploadingReceipt ? (
+                            <>
+                              <Loader2 className="w-4 h-4 animate-spin text-teal-700" />
+                              <span>Uploading Receipt...</span>
+                            </>
+                          ) : (
+                            <>
+                              <Upload className="w-4 h-4 text-teal-700" />
+                              <span>Upload Receipt Image</span>
+                            </>
+                          )}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            disabled={isUploadingReceipt}
+                            className="hidden"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              setIsUploadingReceipt(true);
+                              try {
+                                const reader = new FileReader();
+                                reader.onload = async () => {
+                                  try {
+                                    const url = await uploadShopImage(reader.result);
+                                    if (url) {
+                                      setPaymentReceiptUrl(url);
+                                    } else {
+                                      alert("Receipt upload failed. Please try again.");
+                                    }
+                                  } catch (err) {
+                                    alert("Receipt upload failed.");
+                                  } finally {
+                                    setIsUploadingReceipt(false);
+                                  }
+                                };
+                                reader.readAsDataURL(file);
+                              } catch {
+                                setIsUploadingReceipt(false);
+                              }
+                            }}
+                          />
+                        </label>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Action Buttons */}
@@ -601,7 +752,8 @@ export default function StockModal({ isOpen, onClose, editRecord }) {
             </button>
             <button
               type="submit"
-              className="px-5 py-2.5 rounded-xl bg-[#044E45] hover:bg-[#033c35] text-white font-bold shadow-md shadow-teal-900/20 flex items-center gap-1.5 cursor-pointer"
+              disabled={isUploadingReceipt}
+              className="px-5 py-2.5 rounded-xl bg-[#044E45] hover:bg-[#033c35] text-white font-bold shadow-md shadow-teal-900/20 flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
             >
               {isEditing ? <Edit3 className="w-4 h-4" /> : <PlusCircle className="w-4 h-4" />}
               <span>{isEditing ? "Update Inventory" : "Save Inventory"}</span>
@@ -609,6 +761,26 @@ export default function StockModal({ isOpen, onClose, editRecord }) {
           </div>
         </form>
       </div>
+
+      <ConfirmModal
+        isOpen={showConfirm}
+        onClose={() => setShowConfirm(false)}
+        onConfirm={handleConfirmSubmit}
+        title={isEditing ? "Confirm Update Inventory" : "Confirm Add Inventory"}
+        message={
+          isEditing
+            ? "Kya aap waqai is inventory record ko update karna chahte hain?"
+            : "Kya aap waqai ye naya stock inventory mein add karna chahte hain?"
+        }
+        details={
+          <div className="space-y-0.5 text-[11px]">
+            <div>Supplier: <strong>{form.supplier}</strong></div>
+            <div>Qty: <strong>{totalPetisCount}P {totalTraysCount > 0 ? `+ ${totalTraysCount}T` : ""} ({totalNetEggs.toLocaleString()} Eggs)</strong></div>
+            <div>Total Bill: <strong>Rs. {finalCost.toLocaleString()}</strong> • Paid: <strong>Rs. {effectivePaid.toLocaleString()}</strong></div>
+          </div>
+        }
+        confirmLabel={isEditing ? "Yes, Update" : "Yes, Save Stock"}
+      />
     </div>
   );
 }

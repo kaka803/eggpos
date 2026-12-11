@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { getLocalDateString } from "@/lib/dateUtils";
+import ConfirmModal from "@/components/common/ConfirmModal";
 import {
   X,
   DollarSign,
@@ -42,6 +43,7 @@ export default function NewExpenseModal({ isOpen, onClose, onSubmit }) {
   const [paymentMode, setPaymentMode] = useState("Cash");
   const [notes, setNotes] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -72,6 +74,11 @@ export default function NewExpenseModal({ isOpen, onClose, onSubmit }) {
       return;
     }
 
+    setShowConfirm(true);
+  };
+
+  const handleConfirmSubmit = async () => {
+    const numAmount = Number(amount);
     setIsSubmitting(true);
     try {
       await onSubmit({
@@ -83,9 +90,11 @@ export default function NewExpenseModal({ isOpen, onClose, onSubmit }) {
         paymentMode,
         notes: notes.trim(),
       });
+      setShowConfirm(false);
       onClose();
     } catch (err) {
       setError(err.message || "Failed to record expense.");
+      setShowConfirm(false);
     } finally {
       setIsSubmitting(false);
     }
@@ -292,6 +301,23 @@ export default function NewExpenseModal({ isOpen, onClose, onSubmit }) {
           </div>
         </form>
       </div>
+
+      <ConfirmModal
+        isOpen={showConfirm}
+        onClose={() => !isSubmitting && setShowConfirm(false)}
+        onConfirm={handleConfirmSubmit}
+        isSubmitting={isSubmitting}
+        variant="danger"
+        title="Confirm Save Expense"
+        message="Kya aap waqai ye kharcha (expense) add karna chahte hain?"
+        details={
+          <div className="space-y-0.5 text-[11px]">
+            <div>Title: <strong>{title}</strong> ({category})</div>
+            <div>Amount: <strong>Rs. {Number(amount || 0).toLocaleString()}</strong></div>
+          </div>
+        }
+        confirmLabel="Yes, Save Expense"
+      />
     </div>
   );
 }

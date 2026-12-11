@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
+import { breakdownEggs } from "@/lib/stockUtils";
 import Header from "@/components/common/Header";
 import NewSaleEntry from "@/components/salesman/NewSaleEntry";
 import SalesmanHistory from "@/components/salesman/SalesmanHistory";
@@ -60,6 +61,23 @@ export default function SalesmanPage() {
 
   // Strictly bind to the authenticated salesman account
   const activeSalesman = currentUser?.role === "salesman" ? currentUser : null;
+  const [salesmanStock, setSalesmanStock] = useState(null);
+
+  const fetchSalesmanStock = useCallback(async () => {
+    const sId = activeSalesman?.id || activeSalesman?._id;
+    if (!sId) return;
+    try {
+      const res = await fetch(`/api/salesman-stock?salesmanId=${encodeURIComponent(sId)}`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success && data.summary) {
+          setSalesmanStock(data.summary);
+        }
+      }
+    } catch (err) {
+      console.error("Failed to load salesman assigned stock:", err);
+    }
+  }, [activeSalesman?.id, activeSalesman?._id]);
 
   // Fetch orders strictly for THIS authenticated salesman on-demand
   useEffect(() => {
@@ -67,8 +85,9 @@ export default function SalesmanPage() {
       const sId = activeSalesman.id || activeSalesman._id;
       const filter = activeTab === "history" ? "all" : "today";
       fetchOrders({ salesmanId: sId, dateFilter: filter });
+      fetchSalesmanStock();
     }
-  }, [activeSalesman?.id, activeSalesman?._id, activeTab, fetchOrders]);
+  }, [activeSalesman?.id, activeSalesman?._id, activeTab, fetchOrders, fetchSalesmanStock]);
 
   const myOrders = salesOrders.filter(
     (o) =>
@@ -198,6 +217,59 @@ export default function SalesmanPage() {
                 </strong>
               </div>
             </div>
+
+            {/* Assigned Stock Strip for Salesman */}
+            {salesmanStock && (
+              <div className="mt-2 bg-teal-950/50 backdrop-blur-md rounded-2xl p-2.5 border border-white/10 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <span className="text-[10px] text-teal-200 block uppercase font-bold">
+                      Assigned
+                    </span>
+                    <strong className="text-white text-xs">
+                      {breakdownEggs(salesmanStock.assignedEggs, EGGS_PER_PETI).shortLabel}
+                    </strong>
+                  </div>
+                  <div className="h-6 w-[1px] bg-white/15" />
+                  <div>
+                    <span className="text-[10px] text-teal-200 block uppercase font-bold">
+                      Sold
+                    </span>
+                    <strong className="text-amber-200 text-xs">
+                      {breakdownEggs(salesmanStock.soldEggs, EGGS_PER_PETI).shortLabel}
+                    </strong>
+                  </div>
+                  <div className="h-6 w-[1px] bg-white/15" />
+                  <div className="text-right">
+                    <span className="text-[10px] text-emerald-200 block uppercase font-bold">
+                      My Remaining Stock
+                    </span>
+                    <strong className="text-emerald-300 text-xs">
+                      {breakdownEggs(salesmanStock.availableEggs, EGGS_PER_PETI).shortLabel}{" "}
+                      <span className="text-[10px] font-normal text-teal-100">
+                        ({Number(salesmanStock.availableEggs || 0).toLocaleString()}E)
+                      </span>
+                    </strong>
+                  </div>
+                </div>
+                {Array.isArray(salesmanStock.categoryStock) && salesmanStock.categoryStock.length > 0 && (
+                  <div className="mt-2 pt-1.5 border-t border-white/10 flex flex-wrap gap-1.5">
+                    {salesmanStock.categoryStock.map((c) => (
+                      <span
+                        key={c.category}
+                        className={`text-[10px] px-2 py-0.5 rounded-full font-bold border ${
+                          c.availableEggs > 0
+                            ? "bg-white/10 text-white border-white/20"
+                            : "bg-red-500/20 text-red-200 border-red-400/30"
+                        }`}
+                      >
+                        {c.category}: {breakdownEggs(c.availableEggs, EGGS_PER_PETI).shortLabel}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Scrollable Mobile Body */}
@@ -208,6 +280,8 @@ export default function SalesmanPage() {
                 <NewSaleEntry
                   activeSalesman={activeSalesman}
                   initialCustomer={selectedCustomerForBilling}
+                  salesmanStockSummary={salesmanStock}
+                  onOrderCreated={fetchSalesmanStock}
                 />
               </div>
             )}

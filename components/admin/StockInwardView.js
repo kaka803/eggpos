@@ -5,6 +5,7 @@ import { useApp } from "@/context/AppContext";
 import BrokenEggActionModal from "./BrokenEggActionModal";
 import NewExpenseModal from "./NewExpenseModal";
 import PasskeyConfirmModal from "@/components/common/PasskeyConfirmModal";
+import ConfirmModal from "@/components/common/ConfirmModal";
 import {
   PlusCircle,
   Edit3,
@@ -109,7 +110,9 @@ export default function StockInwardView({ onOpenAddStock, onEditStock }) {
     setPayNote("");
   };
 
-  const handleRecordSupplierPayment = async (e) => {
+  const [showPayConfirm, setShowPayConfirm] = useState(false);
+
+  const handleRecordSupplierPayment = (e) => {
     e.preventDefault();
     if (!payingStock) return;
     const amount = Number(payAmount) || 0;
@@ -117,6 +120,12 @@ export default function StockInwardView({ onOpenAddStock, onEditStock }) {
       alert("Please enter a valid payment amount greater than 0.");
       return;
     }
+    setShowPayConfirm(true);
+  };
+
+  const handleConfirmSupplierPayment = async () => {
+    if (!payingStock) return;
+    const amount = Number(payAmount) || 0;
     setIsPayingSubmitting(true);
     try {
       const updated = await recordStockPayment({
@@ -133,8 +142,10 @@ export default function StockInwardView({ onOpenAddStock, onEditStock }) {
           setPayingStock(null);
         }
       }
+      setShowPayConfirm(false);
     } catch (err) {
       alert("Error recording payment: " + err.message);
+      setShowPayConfirm(false);
     } finally {
       setIsPayingSubmitting(false);
     }
@@ -514,9 +525,25 @@ export default function StockInwardView({ onOpenAddStock, onEditStock }) {
                           <span className="font-black text-slate-900 block">
                             Rs. {totalCost.toLocaleString()}
                           </span>
-                          <span className="text-[11px] text-emerald-700 font-semibold">
+                          <span className="text-[11px] text-emerald-700 font-semibold block">
                             Paid: Rs. {paidAmount.toLocaleString()}
                           </span>
+                          {stock.paymentMethod && stock.paymentMethod !== "Cash" && (
+                            <span className="inline-block mt-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">
+                              {stock.paymentMethod}
+                              {stock.paymentAccountNumber ? ` • ${stock.paymentAccountNumber}` : ""}
+                            </span>
+                          )}
+                          {stock.paymentReceiptUrl && (
+                            <a
+                              href={stock.paymentReceiptUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-block ml-1 mt-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100"
+                            >
+                              Receipt
+                            </a>
+                          )}
                         </td>
 
                         <td className="py-3.5 px-4">
@@ -1268,6 +1295,16 @@ export default function StockInwardView({ onOpenAddStock, onEditStock }) {
         onConfirm={confirmDeleteStockWithPasskey}
         title={`Delete Inventory Batch ${stockToDelete?.id || ""}?`}
         description={`Are you sure you want to permanently delete ${stockToDelete?.supplier || "this"} batch (${stockToDelete?.petis || 0} Petis)?`}
+      />
+
+      <ConfirmModal
+        isOpen={showPayConfirm}
+        onClose={() => !isPayingSubmitting && setShowPayConfirm(false)}
+        onConfirm={handleConfirmSupplierPayment}
+        isSubmitting={isPayingSubmitting}
+        title="Confirm Supplier Payment"
+        message={`Kya aap waqai ${payingStock?.supplier || "supplier"} ko Rs. ${Number(payAmount || 0).toLocaleString()} ki payment record karna chahte hain?`}
+        confirmLabel="Yes, Record Payment"
       />
     </div>
   );

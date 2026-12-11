@@ -6,6 +6,7 @@ import SalesmanStockLog from "@/models/SalesmanStockLog";
 
 import { healSettledOrders } from "@/lib/settlementHealer";
 import { getLocalDateString } from "@/lib/dateUtils";
+import { computeSalesmanStockSummary, computeSalesmanCashSummary } from "@/lib/salesmanStockHelper";
 
 export async function GET() {
   try {
@@ -52,30 +53,11 @@ export async function GET() {
           0
         );
 
-        // Stock assigned vs returned vs sold all-time for this salesman
-        const [stockLogs, allTimeOrders] = await Promise.all([
-          SalesmanStockLog.find({ salesmanId: sm._id }).select("type eggs").lean(),
-          Order.find({
-            $or: [{ salesmanId: sm._id }, { salesmanName: sm.name }],
-          })
-            .select("grossEggs")
-            .lean(),
+        // Stock assigned vs returned vs sold all-time for this salesman (total + per-category)
+        const [stockSummary, cashSummary] = await Promise.all([
+          computeSalesmanStockSummary(sm._id, sm.name),
+          computeSalesmanCashSummary(sm._id, sm.name),
         ]);
-
-        const assignedEggs = stockLogs
-          .filter((l) => l.type === "assign")
-          .reduce((s, l) => s + (Number(l.eggs) || 0), 0);
-        const returnedEggs = stockLogs
-          .filter((l) => l.type === "return")
-          .reduce((s, l) => s + (Number(l.eggs) || 0), 0);
-        const totalSoldGrossEggs = allTimeOrders.reduce(
-          (s, o) => s + (Number(o.grossEggs) || 0),
-          0
-        );
-        const withSalesmanEggs = Math.max(
-          0,
-          assignedEggs - returnedEggs - totalSoldGrossEggs
-        );
 
         return {
           id: sm._id.toString(),
@@ -91,9 +73,16 @@ export async function GET() {
           todaySoldEggs,
           cashCollected,
           pendingUdhaar,
-          assignedEggs,
-          returnedEggs,
-          withSalesmanEggs,
+          assignedEggs: stockSummary.assignedEggs,
+          returnedEggs: stockSummary.returnedEggs,
+          totalSoldGrossEggs: stockSummary.soldEggs,
+          withSalesmanEggs: stockSummary.availableEggs,
+          categoryStock: stockSummary.categoryStock,
+          totalCashCollected: cashSummary.totalCashCollected,
+          totalCustomerUdhaar: cashSummary.totalCustomerUdhaar,
+          totalCashHandedOver: cashSummary.totalCashHandedOver,
+          totalSalesmanExpenses: cashSummary.totalSalesmanExpenses,
+          remainingCashDue: cashSummary.remainingCashDue,
           status: todayOrders.length > 0 ? "On Route" : "Active",
         };
       })

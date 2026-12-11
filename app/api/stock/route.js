@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import StockInward from "@/models/StockInward";
 import { getLocalDateString, getLocalTimeString } from "@/lib/dateUtils";
+import { createWithUniqueSerial } from "@/lib/serialHelper";
 
 const EGGS_PER_PETI = 360;
 const EGGS_PER_TRAY = 30;
@@ -34,6 +35,9 @@ function formatStockRecord(r) {
     paidAmount,
     remainingBalance,
     paymentStatus,
+    paymentMethod: r.paymentMethod || "Cash",
+    paymentAccountNumber: r.paymentAccountNumber || "",
+    paymentReceiptUrl: r.paymentReceiptUrl || null,
     paymentHistory: Array.isArray(r.paymentHistory)
       ? r.paymentHistory.map((p) => ({
           id: p._id ? p._id.toString() : undefined,
@@ -81,9 +85,6 @@ export async function POST(req) {
         { status: 503 }
       );
     }
-
-    const count = await StockInward.countDocuments();
-    const batchId = `STK-${String(count + 1).padStart(4, "0")}`;
 
     const rawItems =
       Array.isArray(data.items) && data.items.length > 0
@@ -153,8 +154,15 @@ export async function POST(req) {
     const uniqueCats = Array.from(new Set(normalizedItems.map((i) => i.category).filter(Boolean)));
     const categoryName = uniqueCats.join(", ") || "Flore";
 
-    const newRecord = await StockInward.create({
-      batchId,
+    const paymentMethod = data.paymentMethod || "Cash";
+    const isOnlinePayment = paymentMethod !== "Cash";
+
+    const newRecord = await createWithUniqueSerial(
+      StockInward,
+      "batchId",
+      (batchId) =>
+        StockInward.create({
+          batchId,
       supplier: data.supplier,
       phone: data.phone || "0300-1122334",
       petis,
@@ -168,6 +176,9 @@ export async function POST(req) {
       paidAmount,
       remainingBalance,
       paymentStatus,
+      paymentMethod,
+      paymentAccountNumber: isOnlinePayment ? (data.paymentAccountNumber || "").trim() : "",
+      paymentReceiptUrl: isOnlinePayment ? data.paymentReceiptUrl || null : null,
       paymentHistory,
       vehicleNo: data.vehicleNo || "TK-Commercial",
       category: categoryName,
@@ -175,7 +186,8 @@ export async function POST(req) {
       items: normalizedItems,
       date: todayDate,
       time: nowTime,
-    });
+        })
+    );
 
     return NextResponse.json({
       success: true,
@@ -266,6 +278,9 @@ export async function PUT(req) {
     const uniqueCats = Array.from(new Set(normalizedItems.map((i) => i.category).filter(Boolean)));
     const categoryName = uniqueCats.join(", ") || existing.category || "Flore";
 
+    const paymentMethod = data.paymentMethod || existing.paymentMethod || "Cash";
+    const isOnlinePayment = paymentMethod !== "Cash";
+
     existing.supplier = data.supplier;
     existing.phone = data.phone;
     existing.petis = petis;
@@ -279,6 +294,9 @@ export async function PUT(req) {
     existing.paidAmount = paidAmount;
     existing.remainingBalance = remainingBalance;
     existing.paymentStatus = paymentStatus;
+    existing.paymentMethod = paymentMethod;
+    existing.paymentAccountNumber = isOnlinePayment ? (data.paymentAccountNumber || "").trim() : "";
+    existing.paymentReceiptUrl = isOnlinePayment ? data.paymentReceiptUrl || null : null;
     existing.vehicleNo = data.vehicleNo;
     existing.category = categoryName;
     existing.grade = categoryName;

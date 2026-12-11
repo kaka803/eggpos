@@ -2,10 +2,12 @@
 
 import React, { useState } from "react";
 import { useApp } from "@/context/AppContext";
+import ConfirmModal from "@/components/common/ConfirmModal";
 import { X, Key, ShieldCheck } from "lucide-react";
 
 export default function NewSalesmanModal({ isOpen, onClose }) {
   const { addSalesman, salesmen } = useApp();
+  const [showConfirm, setShowConfirm] = useState(false);
 
   const [form, setForm] = useState({
     name: "",
@@ -30,6 +32,10 @@ export default function NewSalesmanModal({ isOpen, onClose }) {
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!form.name) return;
+    setShowConfirm(true);
+  };
+
+  const handleConfirmSubmit = () => {
     const initialCode = form.name.substring(0, 1).toUpperCase() + (salesmen.length + 1);
     const created = {
       id: `SM-${salesmen.length + 1}`,
@@ -49,6 +55,7 @@ export default function NewSalesmanModal({ isOpen, onClose }) {
     };
 
     addSalesman(created);
+    setShowConfirm(false);
     onClose();
     setForm({
       name: "",
@@ -206,6 +213,22 @@ export default function NewSalesmanModal({ isOpen, onClose }) {
           </div>
         </form>
       </div>
+
+      <ConfirmModal
+        isOpen={showConfirm}
+        onClose={() => setShowConfirm(false)}
+        onConfirm={handleConfirmSubmit}
+        variant="amber"
+        title="Confirm Create Salesman"
+        message={`Kya aap waqai naya salesman "${form.name}" create karna chahte hain?`}
+        details={
+          <div className="space-y-0.5 text-[11px]">
+            <div>Route: <strong>{form.route || "Local City Route"}</strong></div>
+            <div>Daily Target: <strong>{form.dailyTargetPetis || 30} Petis</strong></div>
+          </div>
+        }
+        confirmLabel="Yes, Create"
+      />
     </div>
   );
 }

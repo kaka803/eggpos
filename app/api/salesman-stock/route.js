@@ -4,6 +4,8 @@ import SalesmanStockLog from "@/models/SalesmanStockLog";
 import User from "@/models/User";
 import mongoose from "mongoose";
 import { getLocalDateString, getLocalTimeString } from "@/lib/dateUtils";
+import { computeSalesmanStockSummary } from "@/lib/salesmanStockHelper";
+import { createWithUniqueSerial } from "@/lib/serialHelper";
 
 const EGGS_PER_PETI = 360;
 const EGGS_PER_TRAY = 30;
@@ -48,9 +50,16 @@ export async function GET(req) {
       .limit(limit)
       .lean();
 
+    let summary = null;
+    if (salesmanId && mongoose.Types.ObjectId.isValid(salesmanId)) {
+      const sm = await User.findById(salesmanId).select("name").lean();
+      summary = await computeSalesmanStockSummary(salesmanId, sm?.name || "");
+    }
+
     return NextResponse.json({
       success: true,
       logs: logs.map(formatLog),
+      ...(summary ? { summary } : {}),
     });
   } catch (error) {
     console.error("GET SalesmanStockLog Error:", error);
@@ -97,13 +106,33 @@ export async function POST(req) {
       );
     }
 
-    const count = await SalesmanStockLog.countDocuments();
-    const logNo = `SMSTK-${String(count + 1).padStart(4, "0")}`;
+    const cleanCategory = (category || "Flore").trim();
+    if (type === "return") {
+      const currentSummary = await computeSalesmanStockSummary(salesmanId, sm.name);
+      const catEntry = currentSummary.categoryStock.find(
+        (c) => c.category.toLowerCase() === cleanCategory.toLowerCase()
+      );
+      const catAvail = catEntry ? catEntry.availableEggs : 0;
+      if (totalEggs > catAvail) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: `Cannot return ${totalEggs.toLocaleString()} Eggs of "${cleanCategory}". Remaining with ${sm.name}: ${catAvail.toLocaleString()} Eggs.`,
+          },
+          { status: 400 }
+        );
+      }
+    }
+
     const todayDate = date || getLocalDateString();
     const nowTime = time || getLocalTimeString();
 
-    const newLog = await SalesmanStockLog.create({
-      logNo,
+    const newLog = await createWithUniqueSerial(
+      SalesmanStockLog,
+      "logNo",
+      (logNo) =>
+        SalesmanStockLog.create({
+          logNo,
       salesmanId: sm._id,
       salesmanName: sm.name,
       type: type === "return" ? "return" : "assign",
@@ -114,11 +143,15 @@ export async function POST(req) {
       note: (note || "").trim(),
       date: todayDate,
       time: nowTime,
-    });
+        })
+    );
+
+    const updatedSummary = await computeSalesmanStockSummary(salesmanId, sm.name);
 
     return NextResponse.json({
       success: true,
       log: formatLog(newLog),
+      summary: updatedSummary,
     });
   } catch (error) {
     console.error("POST SalesmanStockLog Error:", error);

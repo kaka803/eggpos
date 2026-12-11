@@ -66,6 +66,20 @@ const StockInwardSchema = new mongoose.Schema(
       enum: ["Paid", "Partial", "Unpaid"],
       default: "Paid",
     },
+    paymentMethod: {
+      type: String,
+      enum: ["Cash", "Bank Transfer", "EasyPaisa", "JazzCash"],
+      default: "Cash",
+    },
+    paymentAccountNumber: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+    paymentReceiptUrl: {
+      type: String,
+      default: null,
+    },
     paymentHistory: [
       {
         amount: { type: Number, required: true },

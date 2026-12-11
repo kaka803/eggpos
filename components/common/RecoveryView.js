@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { useApp } from "@/context/AppContext";
 import { getLocalDateString } from "@/lib/dateUtils";
 import PasskeyConfirmModal from "@/components/common/PasskeyConfirmModal";
+import ConfirmModal from "@/components/common/ConfirmModal";
 import {
   Wallet,
   Plus,
@@ -135,7 +136,9 @@ export default function RecoveryView({ mode = "admin", currentUser = null }) {
     setErrorMsg("");
   };
 
-  const handleSubmitRecovery = async (e) => {
+  const [showRecoveryConfirm, setShowRecoveryConfirm] = useState(false);
+
+  const handleSubmitRecovery = (e) => {
     e.preventDefault();
     if (!selectedCustomer) {
       setErrorMsg("Please select a customer first.");
@@ -146,7 +149,12 @@ export default function RecoveryView({ mode = "admin", currentUser = null }) {
       setErrorMsg("Please enter a valid recovery amount greater than 0.");
       return;
     }
+    setErrorMsg("");
+    setShowRecoveryConfirm(true);
+  };
 
+  const handleConfirmRecovery = async () => {
+    const numAmount = Number(amount) || 0;
     setIsSubmitting(true);
     setErrorMsg("");
     try {
@@ -187,6 +195,7 @@ export default function RecoveryView({ mode = "admin", currentUser = null }) {
       }
       if (fetchStats) fetchStats();
 
+      setShowRecoveryConfirm(false);
       setIsModalOpen(false);
     } catch (err) {
       setErrorMsg("Network error. Please try again.");
@@ -799,6 +808,16 @@ export default function RecoveryView({ mode = "admin", currentUser = null }) {
         title={`Delete Recovery ${recoveryToDelete?.recoveryNo || recoveryToDelete?.id || ""}?`}
         description={`Are you sure you want to delete this recovery of Rs. ${Number(recoveryToDelete?.amount || 0).toLocaleString()} from ${recoveryToDelete?.shopName || ""}?`}
         cascadeWarning="Connected Records: The recovered amount will be restored back onto the customer's pending udhaar balance."
+      />
+
+      <ConfirmModal
+        isOpen={showRecoveryConfirm}
+        onClose={() => !isSubmitting && setShowRecoveryConfirm(false)}
+        onConfirm={handleConfirmRecovery}
+        isSubmitting={isSubmitting}
+        title="Confirm Recovery Entry"
+        message={`Kya aap waqai "${selectedCustomer?.shopName || ""}" se Rs. ${Number(amount || 0).toLocaleString()} ki recovery save karna chahte hain?`}
+        confirmLabel="Yes, Save Recovery"
       />
     </div>
   );

@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { useApp } from "@/context/AppContext";
+import ConfirmModal from "@/components/common/ConfirmModal";
 import {
   X,
   Store,
@@ -64,6 +65,7 @@ export default function SalesmanNewCustomerModal({
   }, [isOpen, prefill, customerToEdit, activeSalesman?.route]);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
 
@@ -83,6 +85,10 @@ export default function SalesmanNewCustomerModal({
       return;
     }
 
+    setShowConfirm(true);
+  };
+
+  const handleConfirmSubmit = async () => {
     setIsSubmitting(true);
     try {
       const payload = {
@@ -103,6 +109,7 @@ export default function SalesmanNewCustomerModal({
           })
         : await addCustomer(payload);
       if (result.success && result.customer) {
+        setShowConfirm(false);
         setSuccessMsg(
           isEditing
             ? `✓ Customer "${result.customer.shopName}" update hogaya!`
@@ -120,10 +127,12 @@ export default function SalesmanNewCustomerModal({
         }, 600);
       } else {
         setErrorMsg(result.error || "Customer add karne mai masla aya. Dobara check karein.");
+        setShowConfirm(false);
       }
     } catch (err) {
       console.error("Salesman add customer error:", err);
       setErrorMsg("Network error. Please try again.");
+      setShowConfirm(false);
     } finally {
       setIsSubmitting(false);
     }
@@ -304,6 +313,27 @@ export default function SalesmanNewCustomerModal({
           </div>
         </form>
       </div>
+
+      <ConfirmModal
+        isOpen={showConfirm}
+        onClose={() => !isSubmitting && setShowConfirm(false)}
+        onConfirm={handleConfirmSubmit}
+        isSubmitting={isSubmitting}
+        variant="amber"
+        title={isEditing ? "Confirm Update Customer" : "Confirm Add Customer"}
+        message={
+          isEditing
+            ? `Kya aap waqai "${form.shopName}" ko update karna chahte hain?`
+            : `Kya aap waqai naya customer "${form.shopName}" add karna chahte hain?`
+        }
+        details={
+          <div className="space-y-0.5 text-[11px]">
+            <div>Shop: <strong>{form.shopName}</strong></div>
+            <div>Phone: <strong>{form.phone}</strong></div>
+          </div>
+        }
+        confirmLabel={isEditing ? "Yes, Update" : "Yes, Add"}
+      />
     </div>
   );
 }

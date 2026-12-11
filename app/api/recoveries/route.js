@@ -5,6 +5,7 @@ import Customer from "@/models/Customer";
 import Order from "@/models/Order";
 import mongoose from "mongoose";
 import { getLocalDateString, getLocalTimeString } from "@/lib/dateUtils";
+import { createWithUniqueSerial } from "@/lib/serialHelper";
 
 function formatRecovery(r) {
   return {
@@ -170,13 +171,15 @@ export async function POST(req) {
     const remainingUdhaar = Math.max(0, previousUdhaar - amount);
 
     // 4. Create Recovery Record
-    const count = await Recovery.countDocuments();
-    const recoveryNo = `REC-${String(count + 1).padStart(4, "0")}`;
     const todayDate = data.date || getLocalDateString();
     const nowTime = data.time || getLocalTimeString();
 
-    const newRecovery = await Recovery.create({
-      recoveryNo,
+    const newRecovery = await createWithUniqueSerial(
+      Recovery,
+      "recoveryNo",
+      (recoveryNo) =>
+        Recovery.create({
+          recoveryNo,
       customerId: customer ? customer._id : null,
       shopName: data.shopName || customer?.shopName || "Customer Shop",
       shopkeeperName: data.shopkeeperName || customer?.shopkeeperName || "Customer",
@@ -193,7 +196,8 @@ export async function POST(req) {
       appliedToOrders,
       date: todayDate,
       time: nowTime,
-    });
+        })
+    );
 
     return NextResponse.json({
       success: true,

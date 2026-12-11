@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { useApp } from "@/context/AppContext";
+import ConfirmModal from "@/components/common/ConfirmModal";
 import {
   X,
   Store,
@@ -60,7 +61,10 @@ export default function NewCustomerModal({ isOpen, onClose, customerToEdit = nul
     }
     setErrorMsg("");
     setSuccessMsg("");
+    setShowConfirm(false);
   }, [customerToEdit, isOpen]);
+
+  const [showConfirm, setShowConfirm] = useState(false);
 
   if (!isOpen) return null;
 
@@ -88,6 +92,10 @@ export default function NewCustomerModal({ isOpen, onClose, customerToEdit = nul
       return;
     }
 
+    setShowConfirm(true);
+  };
+
+  const handleConfirmSubmit = async () => {
     setIsSubmitting(true);
     try {
       const payload = {
@@ -121,12 +129,14 @@ export default function NewCustomerModal({ isOpen, onClose, customerToEdit = nul
       }
 
       await fetchCustomers();
+      setShowConfirm(false);
       setTimeout(() => {
         onClose();
       }, 700);
     } catch (err) {
       console.error("Save Customer Error:", err);
       setErrorMsg(err.message || "Something went wrong.");
+      setShowConfirm(false);
     } finally {
       setIsSubmitting(false);
     }
@@ -321,6 +331,27 @@ export default function NewCustomerModal({ isOpen, onClose, customerToEdit = nul
           </div>
         </form>
       </div>
+
+      <ConfirmModal
+        isOpen={showConfirm}
+        onClose={() => !isSubmitting && setShowConfirm(false)}
+        onConfirm={handleConfirmSubmit}
+        isSubmitting={isSubmitting}
+        variant="amber"
+        title={customerToEdit ? "Confirm Update Customer" : "Confirm Add Customer"}
+        message={
+          customerToEdit
+            ? `Kya aap waqai "${form.shopName}" ki details update karna chahte hain?`
+            : `Kya aap waqai naya customer "${form.shopName}" register karna chahte hain?`
+        }
+        details={
+          <div className="space-y-0.5 text-[11px]">
+            <div>Shop: <strong>{form.shopName}</strong></div>
+            <div>Phone: <strong>{form.phone}</strong> • Opening Baqaya: <strong>Rs. {Number(form.openingBalance || 0).toLocaleString()}</strong></div>
+          </div>
+        }
+        confirmLabel={customerToEdit ? "Yes, Update" : "Yes, Register"}
+      />
     </div>
   );
 }

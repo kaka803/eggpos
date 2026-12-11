@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { useApp } from "@/context/AppContext";
 import PasskeyConfirmModal from "@/components/common/PasskeyConfirmModal";
+import ConfirmModal from "@/components/common/ConfirmModal";
 import {
   Settings,
   Building2,
@@ -132,94 +133,113 @@ export default function SettingsView() {
     }
   };
 
+  const [pendingConfirm, setPendingConfirm] = useState(null);
+
   const showToast = (type, message) => {
     setToast({ type, message });
     setTimeout(() => setToast(null), 4000);
   };
 
-  const saveGodamSettings = async (e) => {
+  const saveGodamSettings = (e) => {
     e.preventDefault();
-    setIsSaving(true);
-    try {
-      const res = await fetch("/api/settings", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          godamName: godamForm.godamName,
-          godamAddress: godamForm.godamAddress,
-          godamPhone: godamForm.godamPhone,
-          godamCity: godamForm.godamCity,
-          eggsPetiSize: Number(godamForm.eggsPetiSize) || 360,
-          defaultGovtRate: Math.max(0, Number(godamForm.defaultGovtRate) || 0),
-        }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        showToast("success", "Godam details updated successfully!");
-        const updated = {
-          godamName: godamForm.godamName,
-          godamAddress: godamForm.godamAddress,
-          godamPhone: godamForm.godamPhone,
-          godamCity: godamForm.godamCity,
-          eggsPetiSize: Number(godamForm.eggsPetiSize) || 360,
-          defaultGovtRate: Math.max(0, Number(godamForm.defaultGovtRate) || 0),
-        };
-        if (setSettings) {
-          setSettings((prev) => {
-            const merged = { ...prev, ...updated };
-            if (typeof window !== "undefined") {
-              localStorage.setItem("andagodam_settings", JSON.stringify(merged));
-            }
-            return merged;
+    setPendingConfirm({
+      title: "Confirm Save Godam Settings",
+      message: "Kya aap waqai Godam details aur Govt Rate update karna chahte hain?",
+      variant: "primary",
+      confirmLabel: "Yes, Save Settings",
+      onConfirm: async () => {
+        setIsSaving(true);
+        try {
+          const res = await fetch("/api/settings", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              godamName: godamForm.godamName,
+              godamAddress: godamForm.godamAddress,
+              godamPhone: godamForm.godamPhone,
+              godamCity: godamForm.godamCity,
+              eggsPetiSize: Number(godamForm.eggsPetiSize) || 360,
+              defaultGovtRate: Math.max(0, Number(godamForm.defaultGovtRate) || 0),
+            }),
           });
+          const data = await res.json();
+          if (data.success) {
+            showToast("success", "Godam details updated successfully!");
+            const updated = {
+              godamName: godamForm.godamName,
+              godamAddress: godamForm.godamAddress,
+              godamPhone: godamForm.godamPhone,
+              godamCity: godamForm.godamCity,
+              eggsPetiSize: Number(godamForm.eggsPetiSize) || 360,
+              defaultGovtRate: Math.max(0, Number(godamForm.defaultGovtRate) || 0),
+            };
+            if (setSettings) {
+              setSettings((prev) => {
+                const merged = { ...prev, ...updated };
+                if (typeof window !== "undefined") {
+                  localStorage.setItem("andagodam_settings", JSON.stringify(merged));
+                }
+                return merged;
+              });
+            }
+            if (refreshGlobalSettings) refreshGlobalSettings();
+          } else {
+            showToast("error", data.error || "Failed to update godam details");
+          }
+        } catch (err) {
+          showToast("error", "Network error. Please try again.");
+        } finally {
+          setIsSaving(false);
+          setPendingConfirm(null);
         }
-        if (refreshGlobalSettings) refreshGlobalSettings();
-      } else {
-        showToast("error", data.error || "Failed to update godam details");
-      }
-    } catch (err) {
-      showToast("error", "Network error. Please try again.");
-    } finally {
-      setIsSaving(false);
-    }
+      },
+    });
   };
 
-  const saveProfile = async (e) => {
+  const saveProfile = (e) => {
     e.preventDefault();
     if (!profileForm.name.trim()) {
       showToast("error", "Name cannot be empty.");
       return;
     }
-    setIsSaving(true);
-    try {
-      const res = await fetch("/api/settings", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: profileForm.name,
-          phone: profileForm.phone,
-        }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        // Update session name
-        if (currentUser) {
-          const updated = { ...currentUser, name: profileForm.name };
-          localStorage.setItem("andagodam_user", JSON.stringify(updated));
-          login(updated.role, updated);
+    setPendingConfirm({
+      title: "Confirm Update Profile",
+      message: "Kya aap waqai apni profile details update karna chahte hain?",
+      variant: "amber",
+      confirmLabel: "Yes, Update",
+      onConfirm: async () => {
+        setIsSaving(true);
+        try {
+          const res = await fetch("/api/settings", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              name: profileForm.name,
+              phone: profileForm.phone,
+            }),
+          });
+          const data = await res.json();
+          if (data.success) {
+            if (currentUser) {
+              const updated = { ...currentUser, name: profileForm.name };
+              localStorage.setItem("andagodam_user", JSON.stringify(updated));
+              login(updated.role, updated);
+            }
+            showToast("success", "Profile updated successfully!");
+          } else {
+            showToast("error", data.error || "Failed to update profile");
+          }
+        } catch (err) {
+          showToast("error", "Network error. Please try again.");
+        } finally {
+          setIsSaving(false);
+          setPendingConfirm(null);
         }
-        showToast("success", "Profile updated successfully!");
-      } else {
-        showToast("error", data.error || "Failed to update profile");
-      }
-    } catch (err) {
-      showToast("error", "Network error. Please try again.");
-    } finally {
-      setIsSaving(false);
-    }
+      },
+    });
   };
 
-  const changePassword = async (e) => {
+  const changePassword = (e) => {
     e.preventDefault();
     if (pwForm.newPassword !== pwForm.confirmPassword) {
       showToast("error", "New passwords do not match.");
@@ -229,28 +249,37 @@ export default function SettingsView() {
       showToast("error", "New password must be at least 4 characters.");
       return;
     }
-    setIsSaving(true);
-    try {
-      const res = await fetch("/api/settings", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          currentPassword: pwForm.currentPassword,
-          newPassword: pwForm.newPassword,
-        }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        showToast("success", "Password changed successfully!");
-        setPwForm({ currentPassword: "", newPassword: "", confirmPassword: "" });
-      } else {
-        showToast("error", data.error || "Failed to change password");
-      }
-    } catch (err) {
-      showToast("error", "Network error. Please try again.");
-    } finally {
-      setIsSaving(false);
-    }
+    setPendingConfirm({
+      title: "Confirm Change Password",
+      message: "Kya aap waqai apna login password change karna chahte hain?",
+      variant: "danger",
+      confirmLabel: "Yes, Change Password",
+      onConfirm: async () => {
+        setIsSaving(true);
+        try {
+          const res = await fetch("/api/settings", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              currentPassword: pwForm.currentPassword,
+              newPassword: pwForm.newPassword,
+            }),
+          });
+          const data = await res.json();
+          if (data.success) {
+            showToast("success", "Password changed successfully!");
+            setPwForm({ currentPassword: "", newPassword: "", confirmPassword: "" });
+          } else {
+            showToast("error", data.error || "Failed to change password");
+          }
+        } catch (err) {
+          showToast("error", "Network error. Please try again.");
+        } finally {
+          setIsSaving(false);
+          setPendingConfirm(null);
+        }
+      },
+    });
   };
 
   const saveCategories = async (categoriesToSave) => {
@@ -293,7 +322,7 @@ export default function SettingsView() {
     }
   };
 
-  const handleAddCategory = async (e) => {
+  const handleAddCategory = (e) => {
     e.preventDefault();
     const trimmedName = newCategory.name.trim();
     const price = Number(newCategory.pricePerPeti);
@@ -309,16 +338,35 @@ export default function SettingsView() {
       showToast("error", "This category already exists.");
       return;
     }
-    const updated = [...eggCategories, { name: trimmedName, pricePerPeti: price }];
-    setEggCategories(updated);
-    setNewCategory({ name: "", pricePerPeti: "" });
-    await saveCategories(updated);
+    setPendingConfirm({
+      title: "Confirm Add Category",
+      message: `Kya aap waqai "${trimmedName}" (Rs. ${price.toLocaleString()} / Peti) add karna chahte hain?`,
+      variant: "primary",
+      confirmLabel: "Yes, Add Category",
+      onConfirm: async () => {
+        const updated = [...eggCategories, { name: trimmedName, pricePerPeti: price }];
+        setEggCategories(updated);
+        setNewCategory({ name: "", pricePerPeti: "" });
+        await saveCategories(updated);
+        setPendingConfirm(null);
+      },
+    });
   };
 
-  const handleDeleteCategory = async (index) => {
-    const updated = eggCategories.filter((_, i) => i !== index);
-    setEggCategories(updated);
-    await saveCategories(updated);
+  const handleDeleteCategory = (index) => {
+    const catName = eggCategories[index]?.name || "this category";
+    setPendingConfirm({
+      title: "Confirm Delete Category",
+      message: `Kya aap waqai "${catName}" category delete karna chahte hain?`,
+      variant: "danger",
+      confirmLabel: "Yes, Delete",
+      onConfirm: async () => {
+        const updated = eggCategories.filter((_, i) => i !== index);
+        setEggCategories(updated);
+        await saveCategories(updated);
+        setPendingConfirm(null);
+      },
+    });
   };
 
   // Fetch records for Delete Center when activeSection === 'delete_center' or deleteEntity changes
@@ -1344,6 +1392,17 @@ export default function SettingsView() {
         </div>
         <span className="ml-auto text-[10px] font-mono bg-slate-200 text-slate-600 px-2 py-0.5 rounded-full">v2.0</span>
       </div>
+
+      <ConfirmModal
+        isOpen={!!pendingConfirm}
+        onClose={() => !isSaving && setPendingConfirm(null)}
+        onConfirm={() => pendingConfirm?.onConfirm?.()}
+        isSubmitting={isSaving}
+        variant={pendingConfirm?.variant || "primary"}
+        title={pendingConfirm?.title || "Confirm Action"}
+        message={pendingConfirm?.message || "Are you sure?"}
+        confirmLabel={pendingConfirm?.confirmLabel || "Yes, Confirm"}
+      />
     </div>
   );
 }

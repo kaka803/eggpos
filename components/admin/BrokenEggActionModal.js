@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { getLocalDateString } from "@/lib/dateUtils";
+import ConfirmModal from "@/components/common/ConfirmModal";
 import {
   X,
   TrendingUp,
@@ -35,6 +36,7 @@ export default function BrokenEggActionModal({
   const [date, setDate] = useState("");
   const [notes, setNotes] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -93,6 +95,11 @@ export default function BrokenEggActionModal({
       }
     }
 
+    setShowConfirm(true);
+  };
+
+  const handleConfirmSubmit = async () => {
+    const q = Number(quantityEggs);
     setIsSubmitting(true);
     try {
       await onSubmit({
@@ -107,9 +114,11 @@ export default function BrokenEggActionModal({
         date: date || getLocalDateString(),
         notes: notes.trim(),
       });
+      setShowConfirm(false);
       onClose();
     } catch (err) {
       setError(err.message || "Failed to record broken egg action.");
+      setShowConfirm(false);
     } finally {
       setIsSubmitting(false);
     }
@@ -423,6 +432,23 @@ export default function BrokenEggActionModal({
           </div>
         </form>
       </div>
+
+      <ConfirmModal
+        isOpen={showConfirm}
+        onClose={() => !isSubmitting && setShowConfirm(false)}
+        onConfirm={handleConfirmSubmit}
+        isSubmitting={isSubmitting}
+        title="Confirm Broken Egg Entry"
+        message="Kya aap waqai ye broken egg entry save karna chahte hain?"
+        details={
+          <div className="space-y-0.5 text-[11px]">
+            <div>Type: <strong className="uppercase">{actionType}</strong></div>
+            <div>Quantity: <strong>{Number(quantityEggs || 0).toLocaleString()} Eggs</strong></div>
+            {actionType === "sale" && <div>Total: <strong>Rs. {Number(totalAmount || 0).toLocaleString()}</strong></div>}
+          </div>
+        }
+        confirmLabel="Yes, Save Entry"
+      />
     </div>
   );
 }

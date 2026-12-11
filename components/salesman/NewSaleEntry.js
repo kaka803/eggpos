@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useApp } from "@/context/AppContext";
 import { getLocalDateString, getLocalTimeString } from "@/lib/dateUtils";
+import { breakdownEggs } from "@/lib/stockUtils";
 import {
   Store,
   Camera,
@@ -27,7 +28,13 @@ import {
 } from "lucide-react";
 import SalesmanNewCustomerModal from "./SalesmanNewCustomerModal";
 
-export default function NewSaleEntry({ activeSalesman, initialCustomer = null, variant = "mobile" }) {
+export default function NewSaleEntry({
+  activeSalesman,
+  initialCustomer = null,
+  variant = "mobile",
+  salesmanStockSummary = null,
+  onOrderCreated = null,
+}) {
   const {
     addSaleOrder,
     openReceipt,
@@ -60,16 +67,12 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null, v
 
   const [isUploading, setIsUploading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [paymentPreset, setPaymentPreset] = useState("full"); // 'full' | 'current' | 'credit' | 'custom'
+  const [paymentPreset, setPaymentPreset] = useState(""); // '' | 'full' | 'current' | 'credit' | 'custom'
   const [billItems, setBillItems] = useState([]); // Multi-category / multi-item cart list
   const [showConfirmModal, setShowConfirmModal] = useState(false);
 
   const initialCat = eggCategories[0];
-  const initialRate = String(
-    Number(initialCat?.pricePerPeti) > 0
-      ? Number(initialCat.pricePerPeti)
-      : Number(settings?.defaultGovtRate) || 7600
-  );
+  const initialGovtRate = String(Number(settings?.defaultGovtRate) || 7600);
 
   const [form, setForm] = useState({
     entryMode: "manual", // 'manual' | 'photo'
@@ -83,14 +86,14 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null, v
     trays: "",        // 1 Tray = 30 eggs
     khulayAnday: "",  // individual loose eggs
     brokenEggs: "",   // empty string = 0 for math
-    govtRatePerPeti: initialRate,
+    govtRatePerPeti: initialGovtRate,
     discountPerPeti: "",
-    ratePerPeti: initialRate,
+    ratePerPeti: initialGovtRate,
     paymentMode: "Cash",
-    paidAmount: initialRate,
+    paidAmount: "",
   });
 
-  // Sync selected category & category rate (with defaultGovtRate fallback) when settings load/update
+  // Sync Govt Rate & Given Rate from settings.defaultGovtRate (minus any entered discount)
   useEffect(() => {
     setForm((prev) => {
       const matched =
@@ -98,17 +101,13 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null, v
           (c) => c.name.toLowerCase() === (prev.category || "").toLowerCase()
         ) || eggCategories[0];
       const nextCategory = matched ? matched.name : prev.category;
-      const catRate = String(
-        Number(matched?.pricePerPeti) > 0
-          ? Number(matched.pricePerPeti)
-          : Number(settings?.defaultGovtRate) || 7600
-      );
+      const nextGovt = String(Number(settings?.defaultGovtRate) || 7600);
       const disc = Number(prev.discountPerPeti) || 0;
-      const nextRate = String(Math.max(0, Number(catRate) - disc));
+      const nextRate = String(Math.max(0, Number(nextGovt) - disc));
       return {
         ...prev,
         category: nextCategory,
-        govtRatePerPeti: catRate,
+        govtRatePerPeti: nextGovt,
         ratePerPeti: nextRate,
         paidAmount: getSyncedPaidAmount(
           prev.petis,
@@ -407,8 +406,18 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null, v
   const grandTotal = totalBill + previousUdhaarTotal;
 
   // Per-category available stock check across ALL effectiveItems
-  const categoryStockList = Array.isArray(stats?.categoryStock) ? stats.categoryStock : [];
-  const hasCategoryStockData = categoryStockList.length > 0;
+  // Salesmen sell ONLY from their own assigned stock; Admin direct sale uses Godam stock.
+  const isSalesmanMode = activeSalesman?.role === "salesman";
+  const categoryStockList = isSalesmanMode
+    ? Array.isArray(salesmanStockSummary?.categoryStock)
+      ? salesmanStockSummary.categoryStock
+      : []
+    : Array.isArray(stats?.categoryStock)
+      ? stats.categoryStock
+      : [];
+  const hasCategoryStockData = isSalesmanMode
+    ? salesmanStockSummary !== null
+    : categoryStockList.length > 0;
   const selectedCatStock = categoryStockList.find(
     (c) => c.category?.toLowerCase() === (form.category || "").toLowerCase()
   );
@@ -571,6 +580,11 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null, v
       return;
     }
 
+    if (!paymentPreset) {
+      alert("Please select a payment option (Full Wasooli, Today Bill, Full Udhaar, or Partial Pay).");
+      return;
+    }
+
     setShowConfirmModal(true);
   };
 
@@ -631,6 +645,7 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null, v
       };
 
       const saved = await addSaleOrder(newOrder);
+      if (onOrderCreated) await onOrderCreated();
       openReceipt(saved || newOrder);
 
       // Reset Form for next sale
@@ -650,26 +665,18 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null, v
         khulayAnday: "",
         brokenEggs: "",
         ...(() => {
-          const resetCatName = form.category || eggCategories[0]?.name || "Flore";
-          const matchedCat = eggCategories.find(
-            (c) => c.name.toLowerCase() === resetCatName.toLowerCase()
-          );
-          const resetRate = String(
-            Number(matchedCat?.pricePerPeti) > 0
-              ? Number(matchedCat.pricePerPeti)
-              : Number(settings?.defaultGovtRate) || 7600
-          );
+          const resetGovtRate = String(Number(settings?.defaultGovtRate) || 7600);
           return {
-            govtRatePerPeti: resetRate,
+            govtRatePerPeti: resetGovtRate,
             discountPerPeti: "",
-            ratePerPeti: resetRate,
+            ratePerPeti: resetGovtRate,
             paymentMode: "Cash",
-            paidAmount: resetRate,
+            paidAmount: "",
           };
         })(),
       });
       setBillItems([]);
-      setPaymentPreset("full");
+      setPaymentPreset("");
       setSelectedCustomer(null);
       setShowSuggestions(false);
       setPendingUdhaar({
@@ -1215,8 +1222,10 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null, v
                 }`}
               >
                 {availableCategoryEggs > 0
-                  ? `Stock: ${selectedCatStock.availablePetis}P${selectedCatStock.availableTrays > 0 ? ` + ${selectedCatStock.availableTrays}T` : ""} (${availableCategoryEggs.toLocaleString()} Eggs)`
-                  : "Out of Stock (0 Eggs)"}
+                  ? `${isSalesmanMode ? "My Stock" : "Stock"}: ${breakdownEggs(availableCategoryEggs, EGGS_PER_PETI).shortLabel} (${availableCategoryEggs.toLocaleString()} Eggs)`
+                  : isSalesmanMode
+                    ? "No Assigned Stock (0 Eggs)"
+                    : "Out of Stock (0 Eggs)"}
               </span>
             ) : (
               <span className="text-[10px] text-slate-400 font-medium">
@@ -1228,23 +1237,18 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null, v
             value={form.category}
             onChange={(e) => {
               const selectedName = e.target.value;
-              const matched = eggCategories.find((c) => c.name === selectedName);
-              const catRate = String(
-                Number(matched?.pricePerPeti) > 0
-                  ? Number(matched.pricePerPeti)
-                  : Number(settings?.defaultGovtRate) || 7600
-              );
+              const nextGovt = String(Number(settings?.defaultGovtRate) || 7600);
               setForm((prev) => ({
                 ...prev,
                 category: selectedName,
-                govtRatePerPeti: catRate,
+                govtRatePerPeti: nextGovt,
                 discountPerPeti: "",
-                ratePerPeti: catRate,
+                ratePerPeti: nextGovt,
                 paidAmount: getSyncedPaidAmount(
                   prev.petis,
                   prev.trays,
                   prev.khulayAnday,
-                  catRate,
+                  nextGovt,
                   prev.paidAmount
                 ),
               }));
@@ -1255,17 +1259,22 @@ export default function NewSaleEntry({ activeSalesman, initialCustomer = null, v
               const catInfo = categoryStockList.find(
                 (c) => c.category?.toLowerCase() === cat.name.toLowerCase()
               );
+              const catBd = catInfo ? breakdownEggs(catInfo.availableEggs, EGGS_PER_PETI) : null;
               return (
                 <option key={cat.name} value={cat.name}>
                   {cat.name}
-                  {catInfo ? ` (${catInfo.availablePetis}P / ${catInfo.availableEggs} Eggs)` : ""}
+                  {catBd
+                    ? ` (${catBd.shortLabel} / ${catInfo.availableEggs} Eggs)`
+                    : isSalesmanMode
+                      ? " (0P / 0 Eggs)"
+                      : ""}
                 </option>
               );
             })}
           </select>
           {isOutOfStock && (
             <p className="text-[11px] font-bold text-red-600 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1.5">
-              ⚠️ Stock kam hai! &quot;{form.category}&quot; mein sirf {availableCategoryEggs.toLocaleString()} Eggs available hain (Requested: {grossEggs.toLocaleString()} Eggs). Bill save nahi hoga.
+              ⚠️ {isSalesmanMode ? "Aapka assigned stock kam hai!" : "Stock kam hai!"} &quot;{form.category}&quot; mein sirf {availableCategoryEggs.toLocaleString()} Eggs available hain (Requested: {grossEggs.toLocaleString()} Eggs). Bill save nahi hoga.
             </p>
           )}
         </div>

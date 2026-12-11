@@ -2,9 +2,11 @@
 
 import React, { useState, useMemo } from "react";
 import { useApp } from "@/context/AppContext";
+import { breakdownEggs } from "@/lib/stockUtils";
 import NewCustomerModal from "./NewCustomerModal";
 import CustomerLedgerModal from "./CustomerLedgerModal";
 import PasskeyConfirmModal from "@/components/common/PasskeyConfirmModal";
+import ConfirmModal from "@/components/common/ConfirmModal";
 import {
   UserPlus,
   Phone,
@@ -28,6 +30,7 @@ import {
   Package,
   ArrowDownLeft,
   ArrowUpRight,
+  Wallet,
   X
 } from "lucide-react";
 
@@ -68,8 +71,25 @@ export default function SalesmenView({ onOpenAddSalesman, onSelectReport }) {
     note: "",
   });
   const [salesmanStockLogs, setSalesmanStockLogs] = useState([]);
+  const [stockModalSummary, setStockModalSummary] = useState(null);
   const [isLoadingStockLogs, setIsLoadingStockLogs] = useState(false);
   const [isSavingStockLog, setIsSavingStockLog] = useState(false);
+
+  // Salesman Cash Handover (Jama / Baki) Modal state
+  const [cashModalSalesman, setCashModalSalesman] = useState(null);
+  const [cashModalSummary, setCashModalSummary] = useState(null);
+  const [salesmanCashLogs, setSalesmanCashLogs] = useState([]);
+  const [isLoadingCashLogs, setIsLoadingCashLogs] = useState(false);
+  const [isSavingCashLog, setIsSavingCashLog] = useState(false);
+  const [cashForm, setCashForm] = useState({
+    amount: "",
+    expenseAmount: "",
+    expenseCategory: "Fuel & Transport",
+    expenseTitle: "",
+    paymentMode: "Cash",
+    note: "",
+  });
+  const [pendingConfirm, setPendingConfirm] = useState(null);
 
   const handleOpenEditSalesman = (sm) => {
     setEditingSalesman(sm);
@@ -82,35 +102,44 @@ export default function SalesmenView({ onOpenAddSalesman, onSelectReport }) {
     });
   };
 
-  const handleSaveSalesmanEdit = async (e) => {
+  const handleSaveSalesmanEdit = (e) => {
     e.preventDefault();
     if (!editingSalesman) return;
-    setIsSavingSalesman(true);
-    try {
-      const res = await fetch("/api/salesmen", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: editingSalesman.id || editingSalesman._id,
-          name: smEditForm.name,
-          phone: smEditForm.phone,
-          route: smEditForm.route,
-          vehicle: smEditForm.vehicle,
-          dailyTargetPetis: Number(smEditForm.dailyTargetPetis) || 30,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        alert(data.error || "Failed to update salesman.");
-        return;
-      }
-      setEditingSalesman(null);
-      if (fetchSalesmen) await fetchSalesmen();
-    } catch (err) {
-      alert("Network error updating salesman.");
-    } finally {
-      setIsSavingSalesman(false);
-    }
+    setPendingConfirm({
+      title: "Confirm Update Salesman",
+      message: `Kya aap waqai "${smEditForm.name}" ki details / target update karna chahte hain?`,
+      variant: "amber",
+      confirmLabel: "Yes, Update",
+      onConfirm: async () => {
+        setIsSavingSalesman(true);
+        try {
+          const res = await fetch("/api/salesmen", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              id: editingSalesman.id || editingSalesman._id,
+              name: smEditForm.name,
+              phone: smEditForm.phone,
+              route: smEditForm.route,
+              vehicle: smEditForm.vehicle,
+              dailyTargetPetis: Number(smEditForm.dailyTargetPetis) || 30,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok || !data.success) {
+            alert(data.error || "Failed to update salesman.");
+            return;
+          }
+          setEditingSalesman(null);
+          if (fetchSalesmen) await fetchSalesmen();
+        } catch (err) {
+          alert("Network error updating salesman.");
+        } finally {
+          setIsSavingSalesman(false);
+          setPendingConfirm(null);
+        }
+      },
+    });
   };
 
   const loadSalesmanStockLogs = async (smId) => {
@@ -119,7 +148,10 @@ export default function SalesmenView({ onOpenAddSalesman, onSelectReport }) {
       const res = await fetch(`/api/salesman-stock?salesmanId=${encodeURIComponent(smId)}`);
       if (res.ok) {
         const data = await res.json();
-        if (data.success) setSalesmanStockLogs(data.logs || []);
+        if (data.success) {
+          setSalesmanStockLogs(data.logs || []);
+          if (data.summary) setStockModalSummary(data.summary);
+        }
       }
     } catch (err) {
       console.error("Failed to load salesman stock logs:", err);
@@ -129,8 +161,20 @@ export default function SalesmenView({ onOpenAddSalesman, onSelectReport }) {
   };
 
   const handleOpenStockModal = (sm, initialType = "assign") => {
-    const defaultCat = settings?.eggCategories?.[0]?.name || "Flore";
+    const defaultCat =
+      (initialType === "return"
+        ? sm.categoryStock?.find((c) => c.availableEggs > 0)?.category
+        : null) ||
+      settings?.eggCategories?.[0]?.name ||
+      "Flore";
     setStockModalSalesman(sm);
+    setStockModalSummary({
+      assignedEggs: sm.assignedEggs || 0,
+      returnedEggs: sm.returnedEggs || 0,
+      soldEggs: sm.totalSoldGrossEggs || 0,
+      availableEggs: sm.withSalesmanEggs || 0,
+      categoryStock: sm.categoryStock || [],
+    });
     setStockActionType(initialType);
     setStockForm({
       category: defaultCat,
@@ -141,7 +185,7 @@ export default function SalesmenView({ onOpenAddSalesman, onSelectReport }) {
     loadSalesmanStockLogs(sm.id || sm._id);
   };
 
-  const handleSubmitStockLog = async (e) => {
+  const handleSubmitStockLog = (e) => {
     e.preventDefault();
     if (!stockModalSalesman) return;
     const p = Number(stockForm.petis) || 0;
@@ -150,35 +194,148 @@ export default function SalesmenView({ onOpenAddSalesman, onSelectReport }) {
       alert("Please enter at least 1 Peti or 1 Tray.");
       return;
     }
-    setIsSavingStockLog(true);
+    const isAssign = stockActionType === "assign";
+    setPendingConfirm({
+      title: isAssign ? "Confirm Assign Stock" : "Confirm Return Stock",
+      message: isAssign
+        ? `Kya aap waqai ${stockModalSalesman.name} ko ${p}P ${t > 0 ? `+ ${t}T ` : ""}(${stockForm.category}) assign karna chahte hain?`
+        : `Kya aap waqai ${stockModalSalesman.name} se ${p}P ${t > 0 ? `+ ${t}T ` : ""}(${stockForm.category}) return record karna chahte hain?`,
+      variant: isAssign ? "primary" : "amber",
+      confirmLabel: isAssign ? "Yes, Assign" : "Yes, Return",
+      onConfirm: async () => {
+        setIsSavingStockLog(true);
+        try {
+          const res = await fetch("/api/salesman-stock", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              salesmanId: stockModalSalesman.id || stockModalSalesman._id,
+              type: stockActionType,
+              category: stockForm.category,
+              petis: p,
+              trays: t,
+              note: stockForm.note.trim(),
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok || !data.success) {
+            alert(data.error || "Failed to save stock record.");
+            return;
+          }
+          if (data.log) {
+            setSalesmanStockLogs((prev) => [data.log, ...prev]);
+          }
+          if (data.summary) {
+            setStockModalSummary(data.summary);
+          }
+          setStockForm((prev) => ({ ...prev, petis: "", trays: "", note: "" }));
+          if (fetchSalesmen) await fetchSalesmen();
+        } catch (err) {
+          alert("Network error saving stock log.");
+        } finally {
+          setIsSavingStockLog(false);
+          setPendingConfirm(null);
+        }
+      },
+    });
+  };
+
+  const loadSalesmanCashLogs = async (smId) => {
+    setIsLoadingCashLogs(true);
     try {
-      const res = await fetch("/api/salesman-stock", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          salesmanId: stockModalSalesman.id || stockModalSalesman._id,
-          type: stockActionType,
-          category: stockForm.category,
-          petis: p,
-          trays: t,
-          note: stockForm.note.trim(),
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        alert(data.error || "Failed to save stock record.");
-        return;
+      const res = await fetch(`/api/salesman-cash?salesmanId=${encodeURIComponent(smId)}`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success) {
+          setSalesmanCashLogs(data.logs || []);
+          if (data.summary) setCashModalSummary(data.summary);
+        }
       }
-      if (data.log) {
-        setSalesmanStockLogs((prev) => [data.log, ...prev]);
-      }
-      setStockForm((prev) => ({ ...prev, petis: "", trays: "", note: "" }));
-      if (fetchSalesmen) await fetchSalesmen();
     } catch (err) {
-      alert("Network error saving stock log.");
+      console.error("Failed to load salesman cash logs:", err);
     } finally {
-      setIsSavingStockLog(false);
+      setIsLoadingCashLogs(false);
     }
+  };
+
+  const handleOpenCashModal = (sm) => {
+    setCashModalSalesman(sm);
+    setCashModalSummary({
+      totalCashCollected: sm.totalCashCollected || 0,
+      totalCustomerUdhaar: sm.totalCustomerUdhaar || 0,
+      totalCashHandedOver: sm.totalCashHandedOver || 0,
+      totalSalesmanExpenses: sm.totalSalesmanExpenses || 0,
+      remainingCashDue: sm.remainingCashDue || 0,
+    });
+    setCashForm({
+      amount: "",
+      expenseAmount: "",
+      expenseCategory: "Fuel & Transport",
+      expenseTitle: "",
+      paymentMode: "Cash",
+      note: "",
+    });
+    loadSalesmanCashLogs(sm.id || sm._id);
+  };
+
+  const handleSubmitCashLog = (e) => {
+    e.preventDefault();
+    if (!cashModalSalesman) return;
+    const amt = Math.max(0, Number(cashForm.amount) || 0);
+    const expAmt = Math.max(0, Number(cashForm.expenseAmount) || 0);
+    if (amt + expAmt <= 0) {
+      alert("Please enter a cash amount or expense amount greater than 0.");
+      return;
+    }
+    const expText = expAmt > 0 ? ` + Expense Rs. ${expAmt.toLocaleString()} (${cashForm.expenseCategory})` : "";
+    setPendingConfirm({
+      title: "Confirm Cash Jama & Expense",
+      message: `Kya aap waqai ${cashModalSalesman.name} ke liye Cash Rs. ${amt.toLocaleString()}${expText} save karna chahte hain?`,
+      variant: "primary",
+      confirmLabel: "Yes, Save Record",
+      onConfirm: async () => {
+        setIsSavingCashLog(true);
+        try {
+          const res = await fetch("/api/salesman-cash", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              salesmanId: cashModalSalesman.id || cashModalSalesman._id,
+              amount: amt,
+              expenseAmount: expAmt,
+              expenseCategory: cashForm.expenseCategory,
+              expenseTitle: cashForm.expenseTitle.trim(),
+              paymentMode: cashForm.paymentMode,
+              note: cashForm.note.trim(),
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok || !data.success) {
+            alert(data.error || "Failed to save cash record.");
+            return;
+          }
+          if (data.log) {
+            setSalesmanCashLogs((prev) => [data.log, ...prev]);
+          }
+          if (data.summary) {
+            setCashModalSummary(data.summary);
+          }
+          setCashForm((prev) => ({
+            ...prev,
+            amount: "",
+            expenseAmount: "",
+            expenseTitle: "",
+            note: "",
+          }));
+          if (fetchSalesmen) await fetchSalesmen();
+        } catch (err) {
+          alert("Network error saving cash handover.");
+        } finally {
+          setIsSavingCashLog(false);
+          setPendingConfirm(null);
+        }
+      },
+    });
   };
 
   // Sub-tab: 'salesmen' | 'customers'
@@ -448,24 +605,112 @@ export default function SalesmenView({ onOpenAddSalesman, onSelectReport }) {
                         />
                       </div>
                     </div>
-                    {/* Assigned Stock Summary */}
-                    <div className="mt-3 p-2.5 rounded-xl bg-amber-50/70 border border-amber-200/80 grid grid-cols-3 gap-2 text-center text-[11px]">
+                    {/* Assigned / Sold / Returned / Remaining Stock Summary (Exact Peti, Tray & Khulay Anday) */}
+                    {(() => {
+                      const perPeti = EGGS_PER_PETI || 360;
+                      const assignedBd = breakdownEggs(sm.assignedEggs, perPeti);
+                      const soldBd = breakdownEggs(sm.totalSoldGrossEggs, perPeti);
+                      const returnedBd = breakdownEggs(sm.returnedEggs, perPeti);
+                      const remainingBd = breakdownEggs(sm.withSalesmanEggs, perPeti);
+                      const catList = Array.isArray(sm.categoryStock)
+                        ? sm.categoryStock.filter(
+                            (c) => c.assignedEggs > 0 || c.soldEggs > 0 || c.availableEggs > 0
+                          )
+                        : [];
+
+                      return (
+                        <div className="mt-3 p-2.5 rounded-xl bg-amber-50/70 border border-amber-200/80 space-y-2 text-[11px]">
+                          <div className="grid grid-cols-4 gap-1.5 text-center">
+                            <div className="bg-white/70 rounded-lg p-1.5 border border-amber-100">
+                              <span className="text-slate-500 block text-[10px] font-bold">Assigned</span>
+                              <strong className="text-slate-900 font-black block leading-tight">
+                                {assignedBd.shortLabel}
+                              </strong>
+                              <span className="text-[9px] text-slate-500 font-semibold">
+                                {assignedBd.totalEggs.toLocaleString()}E
+                              </span>
+                            </div>
+                            <div className="bg-white/70 rounded-lg p-1.5 border border-amber-100">
+                              <span className="text-slate-500 block text-[10px] font-bold">Sold</span>
+                              <strong className="text-blue-700 font-black block leading-tight">
+                                {soldBd.shortLabel}
+                              </strong>
+                              <span className="text-[9px] text-slate-500 font-semibold">
+                                {soldBd.totalEggs.toLocaleString()}E
+                              </span>
+                            </div>
+                            <div className="bg-white/70 rounded-lg p-1.5 border border-amber-100">
+                              <span className="text-slate-500 block text-[10px] font-bold">Returned</span>
+                              <strong className="text-amber-800 font-black block leading-tight">
+                                {returnedBd.shortLabel}
+                              </strong>
+                              <span className="text-[9px] text-slate-500 font-semibold">
+                                {returnedBd.totalEggs.toLocaleString()}E
+                              </span>
+                            </div>
+                            <div className="bg-teal-50 rounded-lg p-1.5 border border-teal-200">
+                              <span className="text-teal-800 block text-[10px] font-bold">Remaining</span>
+                              <strong className="text-teal-900 font-black block leading-tight">
+                                {remainingBd.shortLabel}
+                              </strong>
+                              <span className="text-[9px] text-teal-700 font-bold">
+                                {remainingBd.totalEggs.toLocaleString()}E
+                              </span>
+                            </div>
+                          </div>
+
+                          {catList.length > 0 && (
+                            <div className="pt-1.5 border-t border-amber-200/70">
+                              <span className="text-[10px] font-bold text-slate-600 block mb-1">
+                                Remaining Inventory (Category-wise):
+                              </span>
+                              <div className="flex flex-wrap gap-1.5">
+                                {catList.map((c) => {
+                                  const bd = breakdownEggs(c.availableEggs, perPeti);
+                                  return (
+                                    <span
+                                      key={c.category}
+                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                                        c.availableEggs > 0
+                                          ? "bg-white text-teal-900 border-teal-200"
+                                          : "bg-red-50 text-red-700 border-red-200"
+                                      }`}
+                                    >
+                                      <span>{c.category}:</span>
+                                      <strong className="font-black">{bd.shortLabel}</strong>
+                                      <span className="opacity-75">({c.availableEggs.toLocaleString()}E)</span>
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                    {/* Cash Handover Summary (Collected vs Jama vs Baki) */}
+                    <div className="mt-2 p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200/80 grid grid-cols-3 gap-1.5 text-center text-[11px]">
                       <div>
-                        <span className="text-slate-500 block text-[10px] font-bold">Assigned</span>
+                        <span className="text-slate-500 block text-[10px] font-bold">Cash Collected</span>
                         <strong className="text-slate-900 font-black">
-                          {Math.floor((Number(sm.assignedEggs) || 0) / (EGGS_PER_PETI || 360))}P
+                          Rs. {Number(sm.totalCashCollected || 0).toLocaleString()}
                         </strong>
                       </div>
                       <div>
-                        <span className="text-slate-500 block text-[10px] font-bold">Returned</span>
-                        <strong className="text-amber-800 font-black">
-                          {Math.floor((Number(sm.returnedEggs) || 0) / (EGGS_PER_PETI || 360))}P
+                        <span className="text-slate-500 block text-[10px] font-bold">Jama (Paid)</span>
+                        <strong className="text-emerald-800 font-black">
+                          Rs. {Number(sm.totalCashHandedOver || 0).toLocaleString()}
                         </strong>
                       </div>
                       <div>
-                        <span className="text-slate-500 block text-[10px] font-bold">With Salesman</span>
-                        <strong className="text-teal-800 font-black">
-                          {Math.floor((Number(sm.withSalesmanEggs) || 0) / (EGGS_PER_PETI || 360))}P
+                        <span className="text-slate-500 block text-[10px] font-bold">Baki (Due)</span>
+                        <strong
+                          className={`font-black ${
+                            Number(sm.remainingCashDue || 0) > 0 ? "text-red-700" : "text-teal-800"
+                          }`}
+                        >
+                          Rs. {Number(sm.remainingCashDue || 0).toLocaleString()}
                         </strong>
                       </div>
                     </div>
@@ -473,22 +718,30 @@ export default function SalesmenView({ onOpenAddSalesman, onSelectReport }) {
 
                   {/* Actions */}
                   <div className="mt-4 pt-3 border-t border-slate-100 space-y-2">
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-3 gap-1.5">
                       <button
                         type="button"
                         onClick={() => handleOpenStockModal(sm, "assign")}
-                        className="px-2.5 py-1.5 rounded-xl bg-[#044E45] hover:bg-[#033c35] text-white text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
+                        className="px-2 py-1.5 rounded-xl bg-[#044E45] hover:bg-[#033c35] text-white text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer"
                       >
                         <ArrowUpRight className="w-3.5 h-3.5" />
-                        <span>Assign Stock</span>
+                        <span>Assign</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => handleOpenStockModal(sm, "return")}
-                        className="px-2.5 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
+                        className="px-2 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer"
                       >
                         <ArrowDownLeft className="w-3.5 h-3.5" />
-                        <span>Return Stock</span>
+                        <span>Return</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenCashModal(sm)}
+                        className="px-2 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <Wallet className="w-3.5 h-3.5" />
+                        <span>Cash Jama</span>
                       </button>
                     </div>
 
@@ -991,6 +1244,71 @@ export default function SalesmenView({ onOpenAddSalesman, onSelectReport }) {
                 </button>
               </div>
 
+              {/* Remaining Stock With Salesman (Live Summary & Quick Return Helper) */}
+              {(() => {
+                const perPeti = EGGS_PER_PETI || 360;
+                const liveSummary = stockModalSummary || {
+                  availableEggs: stockModalSalesman.withSalesmanEggs || 0,
+                  categoryStock: stockModalSalesman.categoryStock || [],
+                };
+                const totalRemBd = breakdownEggs(liveSummary.availableEggs, perPeti);
+                const catEntry = (liveSummary.categoryStock || []).find(
+                  (c) => c.category?.toLowerCase() === (stockForm.category || "").toLowerCase()
+                );
+                const catRemEggs = catEntry ? Number(catEntry.availableEggs) || 0 : 0;
+                const catRemBd = breakdownEggs(catRemEggs, perPeti);
+
+                return (
+                  <div className="p-3 rounded-2xl bg-teal-50/80 border border-teal-200 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <span className="text-[10px] font-bold uppercase text-teal-700 block">
+                          Total Remaining With {stockModalSalesman.name}
+                        </span>
+                        <strong className="text-sm font-black text-teal-950">
+                          {totalRemBd.detailLabel}{" "}
+                          <span className="text-xs font-bold text-teal-700">
+                            ({totalRemBd.totalEggs.toLocaleString()} Eggs)
+                          </span>
+                        </strong>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-[10px] font-bold uppercase text-slate-600 block">
+                          {stockForm.category} Remaining
+                        </span>
+                        <strong
+                          className={`text-sm font-black ${
+                            catRemEggs > 0 ? "text-emerald-800" : "text-red-700"
+                          }`}
+                        >
+                          {catRemBd.shortLabel} ({catRemEggs.toLocaleString()}E)
+                        </strong>
+                      </div>
+                    </div>
+
+                    {stockActionType === "return" && catRemEggs > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setStockForm((prev) => ({
+                            ...prev,
+                            petis: String(catRemBd.petis),
+                            trays: String(catRemBd.trays),
+                            note: prev.note || `Returned remaining ${stockForm.category} stock`,
+                          }))
+                        }
+                        className="w-full py-1.5 px-3 rounded-xl bg-amber-200/80 hover:bg-amber-300 text-amber-950 font-black text-[11px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <ArrowDownLeft className="w-3.5 h-3.5" />
+                        <span>
+                          Fill All Remaining ({catRemBd.petis}P{catRemBd.trays > 0 ? ` + ${catRemBd.trays}T` : ""}) for {stockForm.category}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
+
               <form onSubmit={handleSubmitStockLog} className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">Egg Category</label>
@@ -1125,6 +1443,297 @@ export default function SalesmenView({ onOpenAddSalesman, onSelectReport }) {
           </div>
         </div>
       )}
+
+      {/* =========================================================================
+          SALESMAN CASH HANDOVER (JAMA / BAKI) MODAL
+          ========================================================================= */}
+      {cashModalSalesman && (
+        <div
+          onClick={() => setCashModalSalesman(null)}
+          className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-lg w-full overflow-hidden flex flex-col max-h-[90vh]"
+          >
+            <div className="bg-[#044E45] text-white p-5 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-emerald-400 text-slate-950 flex items-center justify-center font-bold">
+                  <Wallet className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-base">
+                    Cash Hisaab &amp; Jama ({cashModalSalesman.name})
+                  </h3>
+                  <p className="text-xs text-teal-200">
+                    Record cash received from salesman &amp; track remaining balance
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCashModalSalesman(null)}
+                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-4 text-xs">
+              {/* Live Cash Summary */}
+              {(() => {
+                const s = cashModalSummary || {
+                  totalCashCollected: cashModalSalesman.totalCashCollected || 0,
+                  totalCustomerUdhaar: cashModalSalesman.totalCustomerUdhaar || 0,
+                  totalCashHandedOver: cashModalSalesman.totalCashHandedOver || 0,
+                  totalSalesmanExpenses: cashModalSalesman.totalSalesmanExpenses || 0,
+                  remainingCashDue: cashModalSalesman.remainingCashDue || 0,
+                };
+                return (
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200">
+                      <span className="text-[10px] font-bold uppercase text-slate-500 block">
+                        Cash Collected (Sales + Recovery)
+                      </span>
+                      <strong className="text-base font-black text-slate-900">
+                        Rs. {Number(s.totalCashCollected || 0).toLocaleString()}
+                      </strong>
+                    </div>
+                    <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200">
+                      <span className="text-[10px] font-bold uppercase text-amber-800 block">
+                        Market Udhaar (Customers Baki)
+                      </span>
+                      <strong className="text-base font-black text-amber-900">
+                        Rs. {Number(s.totalCustomerUdhaar || 0).toLocaleString()}
+                      </strong>
+                    </div>
+                    <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200">
+                      <span className="text-[10px] font-bold uppercase text-emerald-700 block">
+                        Paid to Admin (Jama)
+                      </span>
+                      <strong className="text-base font-black text-emerald-900">
+                        Rs. {Number(s.totalCashHandedOver || 0).toLocaleString()}
+                      </strong>
+                      {Number(s.totalSalesmanExpenses || 0) > 0 && (
+                        <span className="text-[10px] text-rose-700 font-bold block mt-0.5">
+                          + Expense: Rs. {Number(s.totalSalesmanExpenses).toLocaleString()}
+                        </span>
+                      )}
+                    </div>
+                    <div
+                      className={`p-3 rounded-2xl border ${
+                        Number(s.remainingCashDue || 0) > 0
+                          ? "bg-red-50 border-red-200"
+                          : "bg-teal-50 border-teal-200"
+                      }`}
+                    >
+                      <span
+                        className={`text-[10px] font-bold uppercase block ${
+                          Number(s.remainingCashDue || 0) > 0 ? "text-red-700" : "text-teal-700"
+                        }`}
+                      >
+                        Remaining Baki With Salesman
+                      </span>
+                      <strong
+                        className={`text-base font-black ${
+                          Number(s.remainingCashDue || 0) > 0 ? "text-red-800" : "text-teal-900"
+                        }`}
+                      >
+                        Rs. {Number(s.remainingCashDue || 0).toLocaleString()}
+                      </strong>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Record Cash Handover Form */}
+              <form
+                onSubmit={handleSubmitCashLog}
+                className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3"
+              >
+                <div className="flex items-center justify-between">
+                  <label className="font-bold text-slate-700">Amount Received (Rs.)</label>
+                  {Number((cashModalSummary?.remainingCashDue ?? cashModalSalesman.remainingCashDue) || 0) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCashForm((prev) => ({
+                          ...prev,
+                          amount: String(
+                            cashModalSummary?.remainingCashDue ?? cashModalSalesman.remainingCashDue ?? 0
+                          ),
+                        }))
+                      }
+                      className="text-[11px] font-black text-emerald-800 bg-emerald-100 hover:bg-emerald-200 px-2.5 py-0.5 rounded-full cursor-pointer"
+                    >
+                      Fill Full Baki (Rs.{" "}
+                      {Number(
+                        (cashModalSummary?.remainingCashDue ?? cashModalSalesman.remainingCashDue) || 0
+                      ).toLocaleString()}
+                      )
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="e.g. 25000"
+                    value={cashForm.amount}
+                    onChange={(e) => setCashForm({ ...cashForm, amount: e.target.value })}
+                    className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm font-black text-slate-900"
+                  />
+                  <select
+                    value={cashForm.paymentMode}
+                    onChange={(e) => setCashForm({ ...cashForm, paymentMode: e.target.value })}
+                    className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold text-slate-900"
+                  >
+                    <option value="Cash">Cash</option>
+                    <option value="JazzCash / EasyPaisa">JazzCash / EasyPaisa</option>
+                    <option value="Bank Transfer">Bank Transfer</option>
+                  </select>
+                </div>
+
+                {/* Optional Salesman Expense (Petrol / Food / Other) */}
+                <div className="p-3 rounded-xl bg-rose-50/70 border border-rose-200 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-rose-900 text-[11px]">
+                      Salesman Expense (Optional — Petrol / Food / Other)
+                    </span>
+                    <span className="text-[10px] text-rose-700 font-semibold">
+                      Expenses mein bhi save hoga
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="Expense Rs. (e.g. 500)"
+                      value={cashForm.expenseAmount}
+                      onChange={(e) => setCashForm({ ...cashForm, expenseAmount: e.target.value })}
+                      className="w-full bg-white border border-rose-200 rounded-xl px-3 py-1.5 text-xs font-black text-rose-900"
+                    />
+                    <select
+                      value={cashForm.expenseCategory}
+                      onChange={(e) => setCashForm({ ...cashForm, expenseCategory: e.target.value })}
+                      className="w-full bg-white border border-rose-200 rounded-xl px-2.5 py-1.5 text-xs font-bold text-slate-800"
+                    >
+                      <option value="Fuel & Transport">Petrol / Fuel</option>
+                      <option value="Refreshments & Tea">Food / Tea</option>
+                      <option value="Vehicle Maintenance">Vehicle Repair</option>
+                      <option value="Miscellaneous">Other Expense</option>
+                    </select>
+                  </div>
+                  {Number(cashForm.expenseAmount || 0) > 0 && (
+                    <input
+                      type="text"
+                      placeholder="Expense detail (e.g. Bike petrol & lunch)"
+                      value={cashForm.expenseTitle}
+                      onChange={(e) => setCashForm({ ...cashForm, expenseTitle: e.target.value })}
+                      className="w-full bg-white border border-rose-200 rounded-xl px-3 py-1.5 text-xs"
+                    />
+                  )}
+                  {(Number(cashForm.amount || 0) > 0 || Number(cashForm.expenseAmount || 0) > 0) && (
+                    <div className="flex items-center justify-between text-[11px] font-bold text-slate-700 pt-1 border-t border-rose-200/70">
+                      <span>Total Settled (Cash + Expense):</span>
+                      <strong className="text-slate-950">
+                        Rs.{" "}
+                        {(
+                          (Number(cashForm.amount) || 0) + (Number(cashForm.expenseAmount) || 0)
+                        ).toLocaleString()}
+                      </strong>
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Note (Optional)</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Evening cash jama / Partial payment"
+                    value={cashForm.note}
+                    onChange={(e) => setCashForm({ ...cashForm, note: e.target.value })}
+                    className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isSavingCashLog}
+                  className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  {isSavingCashLog ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="w-4 h-4" />
+                  )}
+                  <span>Save Cash Jama</span>
+                </button>
+              </form>
+
+              {/* Cash Handover History */}
+              <div className="space-y-2">
+                <h4 className="font-extrabold text-slate-800 flex items-center gap-1.5">
+                  <History className="w-3.5 h-3.5 text-slate-500" />
+                  <span>Cash Jama History ({salesmanCashLogs.length})</span>
+                </h4>
+                {isLoadingCashLogs ? (
+                  <div className="py-6 text-center text-slate-400">
+                    <Loader2 className="w-5 h-5 animate-spin mx-auto" />
+                  </div>
+                ) : salesmanCashLogs.length === 0 ? (
+                  <p className="text-center text-slate-400 py-4 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+                    No cash handovers recorded yet.
+                  </p>
+                ) : (
+                  <div className="max-h-52 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-xl">
+                    {salesmanCashLogs.map((log) => (
+                      <div key={log.id} className="p-2.5 bg-white flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                              {log.paymentMode}
+                            </span>
+                            <span className="text-[10px] text-slate-400 font-mono">{log.logNo}</span>
+                          </div>
+                          <p className="text-[10px] text-slate-500 mt-0.5 truncate">
+                            {log.date} {log.time ? `• ${log.time}` : ""}
+                            {log.note ? ` — ${log.note}` : ""}
+                          </p>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <strong className="text-emerald-800 font-black block">
+                            Rs. {Number(log.amount).toLocaleString()}
+                          </strong>
+                          {Number(log.expenseAmount) > 0 && (
+                            <span className="text-[10px] font-bold text-rose-700 block">
+                              + Exp: Rs. {Number(log.expenseAmount).toLocaleString()} ({log.expenseCategory})
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <ConfirmModal
+        isOpen={!!pendingConfirm}
+        onClose={() =>
+          !isSavingSalesman && !isSavingStockLog && !isSavingCashLog && setPendingConfirm(null)
+        }
+        onConfirm={() => pendingConfirm?.onConfirm?.()}
+        isSubmitting={isSavingSalesman || isSavingStockLog || isSavingCashLog}
+        variant={pendingConfirm?.variant || "primary"}
+        title={pendingConfirm?.title || "Confirm Action"}
+        message={pendingConfirm?.message || "Are you sure?"}
+        confirmLabel={pendingConfirm?.confirmLabel || "Yes, Confirm"}
+      />
     </div>
   );
 }
